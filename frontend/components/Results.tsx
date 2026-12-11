@@ -1,5 +1,5 @@
-import { AlertTriangle, Building2, CalendarClock, Check, ExternalLink, Gauge, Globe, ListChecks, Minus, X } from "lucide-react";
-import type { Conflict, Eligibility, Fit, Notice, Research } from "@/lib/types";
+import { AlertTriangle, BookOpen, Building2, CalendarClock, Check, ExternalLink, Gauge, Globe, ListChecks, Minus, X } from "lucide-react";
+import type { Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research } from "@/lib/types";
 import { Card, Pill, formatDate } from "./ui";
 
 export function NoticeCard({ notice }: { notice: Notice }) {
@@ -109,9 +109,31 @@ export function ResearchCard({ research }: { research: Research }) {
   );
 }
 
-export function ConflictsCard({ conflicts }: { conflicts: Conflict[] }) {
+export function KnowledgeCard({ hits }: { hits: KnowledgeHit[] }) {
+  return (
+    <Card title="From your notes" icon={<BookOpen className="h-4 w-4 text-violet-300" />}>
+      {hits.length === 0 ? <p className="text-sm text-zinc-400">Nothing in your notes about this company yet.</p> : (
+        <ul className="space-y-3">
+          {hits.map((h, i) => (
+            <li key={i}>
+              <p className="flex items-center gap-2 text-sm font-medium text-zinc-100">
+                {h.heading}<span className="font-mono text-[11px] text-violet-300">{h.source}</span>
+              </p>
+              <p className="line-clamp-3 text-xs whitespace-pre-line text-zinc-400">{h.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export function ConflictsCard({ conflicts, alreadyTracked = [] }: { conflicts: Conflict[]; alreadyTracked?: string[] }) {
   return (
     <Card title="Date clashes" icon={<CalendarClock className="h-4 w-4 text-violet-300" />}>
+      {alreadyTracked.length > 0 && (
+        <p className="mb-2 text-sm text-amber-300">Already in your tracker: {alreadyTracked.join(", ")}</p>
+      )}
       {conflicts.length === 0 ? <p className="text-sm text-emerald-300">No clashes with anything in your tracker.</p> : (
         <ul className="space-y-2 text-sm">
           {conflicts.map((c, i) => (

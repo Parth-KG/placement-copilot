@@ -38,6 +38,7 @@ export type Fit = {
 };
 
 export type Research = { query: string; hits: { title: string; url: string; snippet: string }[] };
+export type KnowledgeHit = { source: string; heading: string; text: string; score: number };
 export type Conflict = { date: string; clashes_with: string; clash_date: string; kind: string };
 
 export type Application = {

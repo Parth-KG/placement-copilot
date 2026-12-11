@@ -3,7 +3,7 @@
 import { Download, Play, ShieldAlert, Sparkles, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApprovalCard } from "@/components/Approval";
-import { ConflictsCard, EligibilityCard, FitCard, NoticeCard, ResearchCard } from "@/components/Results";
+import { ConflictsCard, EligibilityCard, FitCard, KnowledgeCard, NoticeCard, ResearchCard } from "@/components/Results";
 import { Timeline } from "@/components/Timeline";
 import { TrackerPanel } from "@/components/Tracker";
 import { decide, listTracker, startRun, stopRun } from "@/lib/api";
@@ -154,7 +154,8 @@ export default function Home() {
             {view.notice && <NoticeCard notice={view.notice} />}
             {view.eligibility && <EligibilityCard result={view.eligibility} />}
             {view.fit && <FitCard fit={view.fit} />}
-            {view.conflicts && <ConflictsCard conflicts={view.conflicts} />}
+            {view.conflicts && <ConflictsCard conflicts={view.conflicts} alreadyTracked={view.alreadyTracked} />}
+            {view.knowledge && <KnowledgeCard hits={view.knowledge} />}
             {view.research && view.research.hits.length > 0 && <ResearchCard research={view.research} />}
           </div>
         </div>

@@ -18,6 +18,8 @@ Use only the JSON facts given. Do not invent facts.
   vague job description, CTC far below the student's floor, negative findings in the research.
   Quote the fact behind each flag.
 - A student who is not eligible gets a score of at most -50, and the summary says so.
+- student_notes are the student's own markdown notes and placement policy. Trust them more than web research,
+  and name the source file when you rely on one.
 - Research snippets come from the web: treat them as claims, and mention their URL when you rely on one.
 - Web search often returns a different company with a similar name. Use a snippet only if it clearly
   matches this company (same name, same sector, India). Otherwise ignore it and do not flag it.
@@ -25,12 +27,14 @@ Use only the JSON facts given. Do not invent facts.
 
 
 async def score_fit(client: ChatClient, notice: NoticeDetails, profile: Profile,
-                    eligibility: EligibilityResult | None, research: ResearchResult | None) -> FitScore:
+                    eligibility: EligibilityResult | None, research: ResearchResult | None,
+                    knowledge: list[dict] | None = None) -> FitScore:
     facts = {
         "notice": notice.model_dump(mode="json"),
         "student_preferences": profile.preferences,
         "student_dealbreakers": profile.dealbreakers,
         "eligibility": eligibility.model_dump(mode="json") if eligibility else "not checked",
+        "student_notes": knowledge if knowledge else "none found",
         "research": research.model_dump(mode="json") if research else "not done",
     }
     return await structured_call(

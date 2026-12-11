@@ -1,7 +1,7 @@
 // Turns the list of streamed events into what the screen shows.
 // Keeping this a pure function makes the UI easy to reason about: same events, same screen.
 
-import type { AgentEvent, Conflict, Eligibility, Fit, Notice, Research } from "./types";
+import type { AgentEvent, Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research } from "./types";
 
 export type TimelineItem = {
   callId: string;
@@ -20,6 +20,8 @@ export type View = {
   fit: Fit | null;
   research: Research | null;
   conflicts: Conflict[] | null;
+  alreadyTracked: string[];
+  knowledge: KnowledgeHit[] | null;
   added: boolean;
   ics: string | null;
   pending: Extract<AgentEvent, { type: "approval_required" }> | null;
@@ -31,8 +33,8 @@ export type View = {
 
 export function deriveView(events: AgentEvent[]): View {
   const v: View = {
-    runId: null, steps: 0, maxSteps: 8, timeline: [], notice: null, eligibility: null, fit: null,
-    research: null, conflicts: null, added: false, ics: null, pending: null, warning: null,
+    runId: null, steps: 0, maxSteps: 10, timeline: [], notice: null, eligibility: null, fit: null,
+    research: null, conflicts: null, alreadyTracked: [], knowledge: null, added: false, ics: null, pending: null, warning: null,
     summary: null, error: null, finished: null,
   };
   const byCall = new Map<string, TimelineItem>();
@@ -67,7 +69,12 @@ export function deriveView(events: AgentEvent[]): View {
         if (e.tool === "check_eligibility") v.eligibility = r;
         if (e.tool === "score_fit") v.fit = r;
         if (e.tool === "research_company") v.research = r;
-        if (e.tool === "tracker_conflicts") v.conflicts = (e.result as { conflicts: Conflict[] }).conflicts;
+        if (e.tool === "tracker_conflicts") {
+          const c = e.result as { conflicts: Conflict[]; already_tracked?: string[] };
+          v.conflicts = c.conflicts;
+          v.alreadyTracked = c.already_tracked ?? [];
+        }
+        if (e.tool === "search_knowledge") v.knowledge = (e.result as { results: KnowledgeHit[] }).results;
         if (e.tool === "tracker_add") v.added = true;
         if (e.tool === "reminder_create") v.ics = (e.result as { ics: string }).ics;
         break;
@@ -87,6 +94,7 @@ function lastCallFor(timeline: TimelineItem[], tool: string): string {
 export const TOOL_LABELS: Record<string, string> = {
   extract_notice: "Read the notice",
   check_eligibility: "Check eligibility rules",
+  search_knowledge: "Search my notes",
   research_company: "Research the company",
   tracker_conflicts: "Check date clashes",
   score_fit: "Score the fit",

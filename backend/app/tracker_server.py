@@ -13,6 +13,7 @@ import os
 from datetime import date, datetime, timedelta
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 from sqlalchemy import (JSON, Column, DateTime, Integer, MetaData, String, Table, Text, create_engine, insert,
                         select)
@@ -28,6 +29,14 @@ applications = Table(
     Column("test_dates", JSON, nullable=False),  # list of "YYYY-MM-DD" strings
     Column("status", String(50), nullable=False),
     Column("notes", Text, nullable=True),
+    Column("created_at", DateTime, nullable=False),
+)
+
+notes = Table(  # markdown notes the agent writes after an approved add (its long-term memory)
+    "notes", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("company", String(200), nullable=False),
+    Column("markdown", Text, nullable=False),
     Column("created_at", DateTime, nullable=False),
 )
 
@@ -65,6 +74,17 @@ class Conflict(BaseModel):
 
 class ConflictList(BaseModel):
     conflicts: list[Conflict]
+    already_tracked: list[str] = []  # "Company (Role)" rows for the same company: not a clash
+
+
+class Note(BaseModel):
+    id: int
+    company: str
+    markdown: str
+
+
+class NoteList(BaseModel):
+    notes: list[Note]
 
 
 class Reminder(BaseModel):
@@ -100,8 +120,11 @@ def build_server(db_url: str) -> MCPServer:
     @server.tool()
     def tracker_add(company: str, role: str, registration_deadline: datetime | None = None,
                     test_dates: list[date] | None = None, notes: str | None = None) -> Application:
-        """Add a role to the placement tracker."""
+        """Add a role to the placement tracker. Refuses an exact duplicate (same company and role)."""
         dates = [d.isoformat() for d in (test_dates or [])]
+        for app in tracker_list().applications:
+            if _same(app.company, company) and _same(app.role, role):
+                raise ToolError(f"Already tracked: {app.company} ({app.role}), id {app.id}.")
         with engine.begin() as conn:
             new_id = conn.execute(insert(applications).values(
                 company=company, role=role, registration_deadline=registration_deadline,
@@ -118,10 +141,14 @@ def build_server(db_url: str) -> MCPServer:
         return ApplicationList(applications=[_row_to_app(r) for r in rows])
 
     @server.tool()
-    def tracker_conflicts(dates: list[date]) -> ConflictList:
-        """Find tracked tests or drives on the same day as, or the day next to, any of these dates."""
-        found = []
+    def tracker_conflicts(dates: list[date], company: str | None = None) -> ConflictList:
+        """Find tracked tests or drives on the same day as, or the day next to, any of these dates.
+        Rows for the same company are reported as already tracked, not as clashes."""
+        found, tracked = [], []
         for app in tracker_list().applications:
+            if company and _same(app.company, company):
+                tracked.append(f"{app.company} ({app.role})")
+                continue
             for theirs in app.test_dates:
                 for ours in dates:
                     gap = abs((theirs - ours).days)
@@ -129,7 +156,7 @@ def build_server(db_url: str) -> MCPServer:
                         found.append(Conflict(date=ours, clashes_with=f"{app.company} ({app.role})",
                                               clash_date=theirs,
                                               kind="same day" if gap == 0 else "next/previous day"))
-        return ConflictList(conflicts=found)
+        return ConflictList(conflicts=found, already_tracked=tracked)
 
     @server.tool()
     def reminder_create(title: str, due_at: datetime) -> Reminder:
@@ -139,7 +166,26 @@ def build_server(db_url: str) -> MCPServer:
                 title=title, due_at=due_at, created_at=datetime.now())).inserted_primary_key[0]
         return Reminder(id=new_id, title=title, due_at=due_at, ics=make_ics(title, due_at, new_id))
 
+    @server.tool()
+    def note_save(company: str, markdown: str) -> Note:
+        """Save a markdown note about a company, so later runs can retrieve it."""
+        with engine.begin() as conn:
+            new_id = conn.execute(insert(notes).values(
+                company=company, markdown=markdown, created_at=datetime.now())).inserted_primary_key[0]
+        return Note(id=new_id, company=company, markdown=markdown)
+
+    @server.tool()
+    def notes_list() -> NoteList:
+        """Every saved note, newest first."""
+        with engine.connect() as conn:
+            rows = conn.execute(select(notes).order_by(notes.c.id.desc())).all()
+        return NoteList(notes=[Note(id=r.id, company=r.company, markdown=r.markdown) for r in rows])
+
     return server
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(a.lower().split()) == " ".join(b.lower().split())
 
 
 def default_db_url() -> str:

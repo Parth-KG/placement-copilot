@@ -19,6 +19,7 @@ def full_client():
         agent_replies=[
             reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
             reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("search_knowledge", call_id="b4"),
                               tool_call("research_company", call_id="b2"),
                               tool_call("tracker_conflicts", call_id="b3")]),
             reply(tool_calls=[tool_call("score_fit", call_id="c")]),
@@ -146,7 +147,8 @@ async def test_agent_that_stops_early_is_reminded_once(profile, tracker, monkeyp
     client = FakeClient(
         agent_replies=[
             reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
-            reply(tool_calls=[tool_call("check_eligibility", call_id="b1")]),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("search_knowledge", call_id="b4")]),
             reply(tool_calls=[tool_call("score_fit", call_id="c")]),
             reply("You are eligible. Would you like me to add this to your tracker?"),  # stops early
             reply(tool_calls=[tool_call("tracker_conflicts", call_id="d1"),
@@ -187,6 +189,7 @@ async def test_reminder_is_asked_for_after_an_approved_add(profile, tracker, mon
         agent_replies=[
             reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
             reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("search_knowledge", call_id="b4"),
                               tool_call("tracker_conflicts", call_id="b3")]),
             reply(tool_calls=[tool_call("score_fit", call_id="c")]),
             reply(tool_calls=[tool_call("tracker_add", {"role": "SDE at Acme"}, call_id="d")]),
@@ -203,3 +206,37 @@ async def test_reminder_is_asked_for_after_an_approved_add(profile, tracker, mon
     assert any(e["type"] == "note" and "reminder_create" in e["message"] for e in events)
     assert events[-1]["type"] == "approval_required" and events[-1]["tool"] == "reminder_create"
     assert [a["role"] for a in await tracked(tracker)] == ["SDE"]  # "at Acme" stripped
+
+
+async def test_approved_add_saves_a_note_that_later_runs_retrieve(profile, tracker, monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    agent = Agent(full_client(), tracker)
+    state = agent.start("Acme is hiring...", profile)
+    events = await collect(agent.run(state))
+    events = await collect(agent.decide(events[-1]["action_id"], approved=True))
+    assert events[0]["result"]["note_saved"]
+
+    notes = (await tracker.call("notes_list", {}))["notes"]
+    assert notes[0]["company"] == "Acme" and "Fit score: 40" in notes[0]["markdown"]
+
+    # A second notice from Acme: search_knowledge finds the saved note, and the conflict check
+    # reports Acme as already tracked instead of a clash, so tracker_add is not required.
+    client = FakeClient(
+        agent_replies=[
+            reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("search_knowledge", {"query": "fit"}, call_id="b4"),
+                              tool_call("tracker_conflicts", call_id="b3")]),
+            reply(tool_calls=[tool_call("score_fit", call_id="c")]),
+            reply("Already in your tracker."),
+        ],
+        structured_replies=[NOTICE_JSON, FIT_JSON],
+    )
+    agent2 = Agent(client, tracker)
+    state2 = agent2.start("Acme again...", profile)
+    events = await collect(agent2.run(state2))
+    knowledge = next(e for e in events if e["type"] == "tool_result" and e["tool"] == "search_knowledge")
+    assert knowledge["result"]["results"][0]["source"] == "note:Acme"
+    conflicts = next(e for e in events if e["type"] == "tool_result" and e["tool"] == "tracker_conflicts")
+    assert conflicts["result"]["conflicts"] == [] and conflicts["result"]["already_tracked"]
+    assert events[-1]["type"] == "done" and not any(e["type"] == "note" for e in events)

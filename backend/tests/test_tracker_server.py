@@ -6,7 +6,7 @@ from app.mcp_tracker import TrackerToolError
 
 async def test_tools_are_listed(tracker):
     names = {t.name for t in (await tracker.client.list_tools()).tools}
-    assert names == {"tracker_add", "tracker_list", "tracker_conflicts", "reminder_create"}
+    assert names == {"tracker_add", "tracker_list", "tracker_conflicts", "reminder_create", "note_save", "notes_list"}
 
 
 async def test_add_then_list(tracker):
@@ -31,3 +31,9 @@ async def test_reminder_returns_ics(tracker):
 async def test_bad_arguments_become_an_error(tracker):
     with pytest.raises(TrackerToolError):
         await tracker.call("tracker_add", {"company": "Acme"})  # role missing
+
+
+async def test_duplicate_add_is_refused(tracker):
+    await tracker.call("tracker_add", {"company": "Acme", "role": "SDE"})
+    with pytest.raises(TrackerToolError, match="Already tracked"):
+        await tracker.call("tracker_add", {"company": "acme ", "role": "sde"})

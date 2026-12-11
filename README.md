@@ -22,14 +22,17 @@ week of 2 to 9 Dec I had nine of them.
 |---|---|---|
 | 1 | `extract_notice` | LLM (gpt-oss-20b) with Groq strict JSON schema into a Pydantic model. Missing fields stay null, never guessed. |
 | 2 | `check_eligibility` | **Plain Python rules**, not the LLM. Pass, fail or "not stated" per rule, with a reason. |
-| 2 | `research_company` | Tavily web search; returns snippets with URLs. |
+| 2 | `search_knowledge` | BM25 search over my markdown notes (policy, glossary, red flags, past drives) and notes the agent saved earlier. |
+| 2 | `research_company` | Tavily web search; keeps only pages that name the company; returns snippets with URLs. |
 | 2 | `tracker_conflicts` | MCP tool: tests or drives on the same or the next day. |
 | 3 | `score_fit` | LLM (gpt-oss-120b): -100 to +100 with must-haves and red flags (bond, sales role, unpaid training). |
-| 4 | `tracker_add` | MCP tool, **needs approval**. |
+| 4 | `tracker_add` | MCP tool, **needs approval**. Refuses duplicates. On success, saves a markdown note about the company. |
 | 5 | `reminder_create` | MCP tool, **needs approval**; returns an `.ics` calendar file. |
 | 6 | summary | The model's final answer. |
 
 The model decides which tool to call and when. Steps marked 2 run together in one step.
+If the model tries to finish before the plan is done (seen live: it skipped the clash check and
+asked "shall I add this?" in text), a completion check in code reminds it once which steps are missing.
 A full run is 6 to 8 of the 10 allowed steps.
 
 ## Architecture
@@ -41,13 +44,15 @@ flowchart LR
   Loop -- "tool calls" --> Groq["Groq<br/>gpt-oss-120b / 20b"]
   Loop --> Elig["Eligibility rules<br/>(plain Python)"]
   Loop --> Tavily["Tavily search"]
+  Loop --> KB["Knowledge base<br/>markdown + BM25"]
   Loop -- "MCP over stdio" --> MCP["Tracker MCP server"]
   MCP --> DB[("Postgres (Neon)<br/>SQLite locally")]
   Loop -. traces .-> LF["Langfuse"]
 ```
 
 - `backend/app/agent.py`: the agent loop, tool registry, server-side approval gate.
-- `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`.
+- `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`, `note_save`, `notes_list`.
+- `backend/app/knowledge.py` and `backend/knowledge/`: the markdown knowledge base and BM25 search.
 - `backend/app/mcp_tracker.py`: the agent's MCP client.
 - `backend/app/main.py`: FastAPI, SSE streaming, approve and stop routes, rate limit.
 - `backend/app/eligibility.py`, `guardrails.py`, `llm.py`, `observability.py`, `tools/`.
@@ -90,6 +95,17 @@ any MCP client with no extra code (config below).
 **Groq with two model sizes.**
 gpt-oss-20b for extraction (fast, cheap, a narrow task) and gpt-oss-120b for planning and fit
 scoring (needs more judgement). Groq's latency keeps the streamed demo snappy.
+
+**A markdown knowledge base, searched before the web.**
+Web search for a campus company is noisy: for small or similarly named firms it returns pages
+about a different company, and the scorer used to quote them. So the agent first searches
+markdown notes: curated files in `backend/knowledge/` (placement policy, glossary, red flags,
+seniors' notes on past drives) plus notes it saved itself after an approved add. The scorer is
+told to trust notes over the web and to name the file. Search is BM25 over heading-sized chunks:
+with tens of short files, keyword search is enough, needs no embedding API, and every score can
+be explained. Agent-written notes live in Postgres through the MCP server, because Render's disk
+is wiped on each deploy. Trade-off: BM25 misses synonyms ("stipend" vs "monthly pay"); with
+hundreds of notes I would add embeddings and keep BM25 as a hybrid.
 
 **Strict structured outputs plus validation.**
 Groq's strict JSON schema mode needs every field required, `additionalProperties: false` and
@@ -146,7 +162,7 @@ npm install && npm run dev      # http://localhost:3000
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 31 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 40 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -154,6 +170,8 @@ npm install && npm run dev      # http://localhost:3000
 - MCP server: tools listed, add/list, same-day and next-day clashes, `.ics` output, bad arguments.
 - API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
 - Structured output: strict schema rules, retry once, give up after two.
+- Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, duplicates are refused, web hits about other companies are dropped.
+- Completion check: an agent that stops early is reminded once, including the reminder after an approved add.
 
 **Extraction golden set:** _to add: field accuracy on real notices from my week (CTC, deadline, bond, cut-offs)._
 
@@ -164,6 +182,8 @@ npm install && npm run dev      # http://localhost:3000
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
 - One demo profile; no login.
 - The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
+- Research filtering keeps pages that name the company, so a different firm with the same name (for example "Velmora Group" for "Velmora Systems") can still slip through. Notes in the knowledge base are the fix for companies that matter.
+- The sample notices use fictional companies; their knowledge files are marked as demo notes.
 - CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
 
 ## How AI tools were used
