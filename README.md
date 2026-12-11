@@ -15,7 +15,7 @@ The agent advises; you decide.
 A final-year student gets 5 to 15 placement notices a week as PDFs, mails and WhatsApp
 forwards. Each hides the CTC, bond, cut-offs, deadline and test date in different places.
 Missing a deadline, or registering for a bonded sales job by mistake, is costly. In my own
-week of 2 to 9 Dec I had nine of them.
+week of 2 to 9 Dec I had at least ten of them (the eval below uses ten).
 
 ## What the agent does
 

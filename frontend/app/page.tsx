@@ -210,7 +210,7 @@ export default function Home() {
 
           {view.pending && <ApprovalCard pending={view.pending} busy={running} onDecide={onDecide} onStop={stop} />}
 
-          <Verdict view={view} />
+          <Verdict view={view} onTracked={refreshTracker} />
 
           {view.finished === "done" && view.summary && <Summary text={view.summary} ics={view.ics} />}
           {view.finished === "cancelled" && <p className="font-mono text-sm text-muted">Run stopped. Nothing more was written.</p>}

@@ -26,7 +26,9 @@ const PAPER_LIST = {
 export function Timeline({ view, running }: { view: View; running: boolean }) {
   const items = view.timeline.map((item) => ({ id: item.kind === "tool" ? item.callId : item.id, title: "", item }));
   return (
-    <Card title="Agent log" action={<span className="font-mono text-[11px] text-faint">Step {view.steps} of {view.maxSteps}</span>}>
+    <Card title="Agent log" action={<span className="font-mono text-[11px] text-faint">
+      {view.finished === "done" ? `Finished in ${view.steps} step${view.steps === 1 ? "" : "s"}` : `Step ${view.steps} of ${view.maxSteps}`}
+    </span>}>
       <div className="mb-3 h-[2px] bg-rule-soft">
         <div className="h-full bg-ink transition-all duration-500" style={{ width: `${(view.steps / view.maxSteps) * 100}%` }} />
       </div>

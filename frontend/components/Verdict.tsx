@@ -1,13 +1,19 @@
 "use client";
 
+import { Download } from "lucide-react";
+import { useState } from "react";
+import { trackAnyway } from "@/lib/api";
 import type { View } from "@/lib/view";
 import CountUp from "./reactbits/CountUp";
-import { Stamp, fitColor, formatDate, type Ink } from "./ui";
+import { Button, Stamp, fitColor, formatDate, type Ink } from "./ui";
 
 // The decision at a glance: who, the stamps, the fit score and the three facts that matter most.
-export function Verdict({ view }: { view: View }) {
+export function Verdict({ view, onTracked }: { view: View; onTracked: () => void }) {
+  // Run id for which the student pressed "Add to tracker anyway" and the server said yes.
+  const [addedByYou, setAddedByYou] = useState<string | null>(null);
   const n = view.notice;
   if (!n) return null;
+  const youAdded = addedByYou !== null && addedByYou === view.runId;
   const stamps: { ink: Ink; text: string }[] = [];
   const e = view.eligibility;
   if (e) {
@@ -19,7 +25,8 @@ export function Verdict({ view }: { view: View }) {
   if (view.conflicts && view.conflicts.length > 0) stamps.push({ ink: "amber", text: "Date clash" });
   if (view.alreadyTracked.length > 0) stamps.push({ ink: "amber", text: "Already tracked" });
   if (view.added) stamps.push({ ink: "green", text: "Added to tracker" });
-  if (view.skipped.includes("tracker_add")) stamps.push({ ink: "ink", text: "Not added" });
+  if (youAdded) stamps.push({ ink: "green", text: "Added by you" });
+  else if (view.skipped.includes("tracker_add")) stamps.push({ ink: "ink", text: "Not added" });
   if (view.reminderSet) stamps.push({ ink: "green", text: "Reminder set" });
   const tilts = [-3, 2, -1.5, 2.5, -2, 1.5, -2.5];
 
@@ -77,6 +84,65 @@ export function Verdict({ view }: { view: View }) {
           </dl>
         </div>
       </div>
+
+      {view.finished === "done" && view.runId && !view.added && view.alreadyTracked.length === 0 && (
+        <TrackAnyway key={view.runId} runId={view.runId} eligible={view.eligibility?.eligible ?? true}
+          onTracked={() => { setAddedByYou(view.runId); onTracked(); }} />
+      )}
     </section>
+  );
+}
+
+// The agent advises, the student decides: add a role the agent did not add.
+function TrackAnyway({ runId, eligible, onTracked }: { runId: string; eligible: boolean; onTracked: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ ics: string | null } | null>(null);
+
+  const add = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await trackAnyway(runId);
+      setDone({ ics: r.reminder?.ics ?? null });
+      onTracked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add it. Try again.");
+    } finally {
+      setBusy(false); setConfirming(false);
+    }
+  };
+
+  if (done) {
+    return (
+      <div className="mt-5 flex flex-wrap items-center gap-4 border-t border-dashed border-rule pt-4 text-sm">
+        <span className="font-medium text-stamp-green">Added to your tracker.</span>
+        {done.ics && (
+          <a download="deadline.ics" href={`data:text/calendar;charset=utf-8,${encodeURIComponent(done.ics)}`}
+            className="inline-flex items-center gap-2 rounded-[3px] border border-ink px-3 py-1.5 text-xs font-medium hover:bg-ink/5">
+            <Download className="h-3.5 w-3.5" />Add the deadline to your calendar (.ics)
+          </a>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 border-t border-dashed border-rule pt-4 text-sm">
+      {confirming ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-stamp-red">The rules say you are not eligible. Add it anyway?</span>
+          <Button variant="solid" className="px-3 py-1.5 text-xs" disabled={busy} onClick={add}>Yes, add it</Button>
+          <Button variant="outline" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" className="px-3 py-1.5 text-xs" disabled={busy}
+            onClick={() => (eligible ? add() : setConfirming(true))}>Add to tracker anyway</Button>
+          <span className="text-xs text-faint">The agent did not add this one. You can still track it.</span>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-stamp-red" role="alert">{error}</p>}
+    </div>
   );
 }

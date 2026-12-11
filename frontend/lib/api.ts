@@ -128,6 +128,19 @@ export async function getDemoProfile(): Promise<Profile> {
   return res.json();
 }
 
+// "Add to tracker anyway" after a finished run. The click is the student's approval.
+// 409 means the server said no (already tracked, run not finished): the message says why.
+export async function trackAnyway(runId: string): Promise<{ reminder: { ics?: string } | null }> {
+  const res = await fetch(`${API_URL}/runs/${runId}/track`, {
+    method: "POST", headers: headers(true), body: JSON.stringify({ reminder: true }),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j.detail).catch(() => res.statusText);
+    throw new Error(errorText(detail, res.status));
+  }
+  return res.json();
+}
+
 export async function getKnowledge(): Promise<Knowledge> {
   const res = await fetch(`${API_URL}/knowledge`, { headers: headers() });
   if (!res.ok) throw new Error("Could not load your notes");
