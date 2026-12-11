@@ -1,0 +1,182 @@
+# Placement Copilot
+
+An AI agent that turns a messy campus placement notice into a decision.
+Paste the notice and it extracts the details, checks your eligibility with fixed rules,
+researches the company on the web, scores the fit, checks for date clashes, and then
+**asks your permission** before it adds the role to your tracker or sets a deadline reminder.
+
+- **Live app:** _add Vercel URL_
+- **API:** _add Render URL_ (free tier sleeps: the first request after a while takes about a minute)
+- **Demo video:** _add link_
+
+## Why this exists
+
+A final-year student gets 5 to 15 placement notices a week as PDFs, mails and WhatsApp
+forwards. Each hides the CTC, bond, cut-offs, deadline and test date in different places.
+Missing a deadline, or registering for a bonded sales job by mistake, is costly. In my own
+week of 2 to 9 Dec I had nine of them.
+
+## What the agent does
+
+| Step | Tool | How |
+|---|---|---|
+| 1 | `extract_notice` | LLM (gpt-oss-20b) with Groq strict JSON schema into a Pydantic model. Missing fields stay null, never guessed. |
+| 2 | `check_eligibility` | **Plain Python rules**, not the LLM. Pass, fail or "not stated" per rule, with a reason. |
+| 2 | `research_company` | Tavily web search; returns snippets with URLs. |
+| 2 | `tracker_conflicts` | MCP tool: tests or drives on the same or the next day. |
+| 3 | `score_fit` | LLM (gpt-oss-120b): -100 to +100 with must-haves and red flags (bond, sales role, unpaid training). |
+| 4 | `tracker_add` | MCP tool, **needs approval**. |
+| 5 | `reminder_create` | MCP tool, **needs approval**; returns an `.ics` calendar file. |
+| 6 | summary | The model's final answer. |
+
+The model decides which tool to call and when. Steps marked 2 run together in one step.
+A full run is 6 of the 8 allowed steps.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Next.js + TypeScript<br/>(Vercel)"] -- "POST /runs, /actions/{id}<br/>Server-Sent Events" --> API["FastAPI<br/>(Render, Docker)"]
+  API --> Loop["Agent loop<br/>step limit 8"]
+  Loop -- "tool calls" --> Groq["Groq<br/>gpt-oss-120b / 20b"]
+  Loop --> Elig["Eligibility rules<br/>(plain Python)"]
+  Loop --> Tavily["Tavily search"]
+  Loop -- "MCP over stdio" --> MCP["Tracker MCP server"]
+  MCP --> DB[("Postgres (Neon)<br/>SQLite locally")]
+  Loop -. traces .-> LF["Langfuse"]
+```
+
+- `backend/app/agent.py`: the agent loop, tool registry, server-side approval gate.
+- `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`.
+- `backend/app/mcp_tracker.py`: the agent's MCP client.
+- `backend/app/main.py`: FastAPI, SSE streaming, approve and stop routes, rate limit.
+- `backend/app/eligibility.py`, `guardrails.py`, `llm.py`, `observability.py`, `tools/`.
+- `frontend/`: Next.js App Router, TypeScript, Tailwind. `lib/view.ts` turns the event stream into the screen.
+
+### Events streamed to the browser
+
+`run_started`, `warning` (injection tripwire), `step`, `tool_call`, `tool_result`,
+`approval_required`, `done`, `error`. The UI shows them as a live timeline and renders
+the eligibility table, fit card, clash warning and approval card from tool results.
+
+## Key decisions
+
+**Custom agent loop instead of LangGraph or the OpenAI Agents SDK.**
+The loop is about 150 lines: call the model, run the tools it asks for, feed results back,
+stop at 8 steps. I can explain and change every line live, and there is no hidden framework
+state. Trade-off: no built-in checkpointing, retries per node or graph visualisation; for an
+8-tool agent those are not worth the extra layer.
+
+**Eligibility is plain Python, not the LLM.**
+It is number and list comparison. A model can round 59.4 up to 60 or miss a branch alias, and
+a wrong "eligible" is the expensive mistake. Code gives the same answer every time and a
+reason per rule. The LLM is used where judgement is needed: reading messy text and scoring fit.
+
+**The approval gate is enforced on the server.**
+When the model asks for `tracker_add` or `reminder_create`, the server stores a pending action
+with an id and pauses the run. Only `POST /actions/{id}` runs it, with the stored arguments,
+and the id is deleted on use, so it cannot be replayed or forged. Hiding a button in the UI
+would not be a gate.
+
+**Tools read facts from server state, not from model arguments.**
+`check_eligibility` and `score_fit` take no arguments: they read the extracted notice from the
+run's state. The model chooses *which* tool and *when*, but cannot pass in edited marks or
+cut-offs, even if a notice tries to talk it into that.
+
+**MCP for the tracker.**
+The tracker is a clean boundary with its own process and schema. The same server works from
+any MCP client with no extra code (config below).
+
+**Groq with two model sizes.**
+gpt-oss-20b for extraction (fast, cheap, a narrow task) and gpt-oss-120b for planning and fit
+scoring (needs more judgement). Groq's latency keeps the streamed demo snappy.
+
+**Strict structured outputs plus validation.**
+Groq's strict JSON schema mode needs every field required, `additionalProperties: false` and
+nullable types as `["x", "null"]`; `to_strict_schema()` rewrites Pydantic's schema to match.
+Output is validated again with Pydantic; on failure the model gets the error and one retry.
+
+## Guardrails
+
+- Notice text is wrapped in `<notice>` tags; the prompt says it is data, never instructions.
+- A phrase tripwire flags text like "ignore previous instructions" and the UI shows a warning.
+  This is a signal, not the defence: the defence is the server-side gate plus tools that
+  ignore model-supplied facts.
+- `score_fit` never sees the raw notice, only extracted fields.
+- Tool errors go back to the model as structured errors; model failures end the run with a clear error.
+- 8-step limit, 30 s model timeout with 2 retries, notice length cap, 20 runs per IP per hour.
+- Public demo profile only (branch, batch, marks). No names, phones or emails.
+
+## Run locally
+
+```bash
+cp .env.example .env            # add GROQ_API_KEY; TAVILY, DATABASE_URL, LANGFUSE are optional
+
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+pytest -q                       # offline, no keys needed
+uvicorn app.main:app --reload   # http://localhost:8000
+
+cd ../frontend
+cp .env.example .env.local      # NEXT_PUBLIC_API_URL=http://localhost:8000
+npm install && npm run dev      # http://localhost:3000
+```
+
+### Use the tracker from any MCP client
+
+```json
+{
+  "mcpServers": {
+    "placement-tracker": {
+      "command": "/full/path/to/backend/.venv/bin/python",
+      "args": ["-m", "app.tracker_server"],
+      "cwd": "/full/path/to/backend"
+    }
+  }
+}
+```
+
+## Deploy
+
+- **Database:** create a Neon project; copy its connection string into `DATABASE_URL`.
+- **Backend (Render):** New > Blueprint, pick this repo (`render.yaml`), then set the secret env vars.
+- **Frontend (Vercel):** import the repo, root directory `frontend`, set `NEXT_PUBLIC_API_URL` to the Render URL.
+  Then add the Vercel URL to `FRONTEND_ORIGINS` on Render.
+
+## Tests and evals
+
+`cd backend && pytest -q`: 31 tests, offline (a scripted fake model; the real MCP server runs in-process).
+
+- Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
+- Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
+- Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
+- MCP server: tools listed, add/list, same-day and next-day clashes, `.ics` output, bad arguments.
+- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
+- Structured output: strict schema rules, retry once, give up after two.
+
+**Extraction golden set:** _to add: field accuracy on real notices from my week (CTC, deadline, bond, cut-offs)._
+
+## Known limitations
+
+- Text input only: scanned PDFs need OCR first.
+- Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits.
+- Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
+- One demo profile; no login.
+- The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
+- CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
+
+## How AI tools were used
+
+_To write in my own words before submitting:_ how I used an AI coding assistant (code generation
+and review), which parts it wrote, which parts I wrote or changed, and at least one AI-written
+bug I found and fixed. Candidates from this build:
+
+1. The tracker worked in tests but lost its database setting in production: the MCP SDK passes
+   only a safe default environment to a stdio subprocess, so `DATABASE_URL` never reached it.
+   Fixed by passing it explicitly in `connect_tracker()`.
+2. An in-memory SQLite URL (`sqlite://`) gave "no such table": the MCP server runs each tool
+   in a worker thread, and every thread got its own empty in-memory database. Tests now use a temp file.
+3. The async tests crashed with "Attempted to exit cancel scope in a different task" because
+   pytest-asyncio set up and tore down the MCP client fixture in different tasks. Switched to anyio's pytest plugin.
+4. Code written against the old SDK used `FastMCP`, which `mcp` 2.x renamed to `MCPServer`.

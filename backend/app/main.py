@@ -1,0 +1,134 @@
+"""HTTP API. Streams agent events to the browser as Server-Sent Events.
+
+POST /runs                 start a run, stream its events
+POST /runs/{id}/stop       stop a run (the Stop button)
+POST /actions/{id}         approve or reject a pending action, stream the rest of the run
+GET  /tracker              list the tracker
+GET  /profile              the demo profile
+"""
+import json
+import os
+import time
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+load_dotenv()
+
+from .agent import Agent  # noqa: E402
+from .llm import get_client  # noqa: E402
+from .mcp_tracker import connect_tracker  # noqa: E402
+from .observability import flush  # noqa: E402
+from .profile import DEMO_PROFILE  # noqa: E402
+
+MAX_NOTICE_CHARS = int(os.getenv("MAX_NOTICE_CHARS", "12000"))
+RUNS_PER_HOUR = int(os.getenv("RUNS_PER_HOUR", "20"))
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start the MCP tracker server as a subprocess and keep one connection for the app's lifetime.
+    async with connect_tracker() as tracker:
+        app.state.agent = Agent(get_client(), tracker)
+        yield
+    flush()  # send any buffered traces before shutdown
+
+
+app = FastAPI(title="Placement Copilot", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("FRONTEND_ORIGINS", "http://localhost:3000").split(","),
+    allow_methods=["*"], allow_headers=["*"],
+)
+
+
+# ---------- Simple per-IP rate limit (protects the Groq key on the public link) ----------
+
+_recent_runs: dict[str, deque] = defaultdict(deque)
+
+
+def check_rate_limit(ip: str) -> None:
+    now, window = time.time(), _recent_runs[ip]
+    while window and now - window[0] > 3600:
+        window.popleft()
+    if len(window) >= RUNS_PER_HOUR:
+        raise HTTPException(429, f"Limit of {RUNS_PER_HOUR} runs per hour reached. Try again later.")
+    window.append(now)
+
+
+# ---------- SSE helper ----------
+
+def sse(events: AsyncIterator[dict], agent: Agent, run_id: str) -> StreamingResponse:
+    async def stream():
+        try:
+            async for event in events:
+                yield f"data: {json.dumps(event, default=str)}\n\n"
+        finally:
+            # If the browser aborted (Stop button or closed tab) mid-run, stop the run too.
+            state = agent.runs.get(run_id)
+            if state and state.status == "running":
+                agent.cancel(run_id)
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------- Routes ----------
+
+class RunRequest(BaseModel):
+    notice_text: str
+
+
+class Decision(BaseModel):
+    approved: bool
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True}
+
+
+@app.get("/profile")
+async def profile():
+    return DEMO_PROFILE
+
+
+@app.post("/runs")
+async def start_run(body: RunRequest, request: Request):
+    text = body.notice_text.strip()
+    if not text:
+        raise HTTPException(422, "Paste a notice first.")
+    if len(text) > MAX_NOTICE_CHARS:
+        raise HTTPException(413, f"Notice is too long ({len(text)} characters, limit {MAX_NOTICE_CHARS}).")
+    check_rate_limit(request.client.host if request.client else "unknown")
+    agent: Agent = request.app.state.agent
+    state = agent.start(text, DEMO_PROFILE)
+    return sse(agent.run(state), agent, state.id)
+
+
+@app.post("/runs/{run_id}/stop")
+async def stop_run(run_id: str, request: Request):
+    agent: Agent = request.app.state.agent
+    if run_id not in agent.runs:
+        raise HTTPException(404, "No such run.")
+    agent.cancel(run_id)
+    return {"stopped": True}
+
+
+@app.post("/actions/{action_id}")
+async def decide(action_id: str, body: Decision, request: Request):
+    agent: Agent = request.app.state.agent
+    action = agent.pending.get(action_id)
+    if action is None:  # checked before streaming so the browser gets a real 404
+        raise HTTPException(404, "No such pending action (already decided, or never existed).")
+    return sse(agent.decide(action_id, body.approved), agent, action.run_id)
+
+
+@app.get("/tracker")
+async def tracker(request: Request):
+    return await request.app.state.agent.tracker.call("tracker_list", {})

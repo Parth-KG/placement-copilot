@@ -1,0 +1,12 @@
+pydantic>=2.9,<3
+openai>=1.50
+langfuse>=3.0
+python-dotenv>=1.0
+mcp>=2.3,<3
+sqlalchemy>=2.0,<3
+psycopg[binary]>=3.2
+tavily-python>=0.7
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pytest>=8
+httpx>=0.27
