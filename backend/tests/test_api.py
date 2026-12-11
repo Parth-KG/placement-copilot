@@ -117,3 +117,36 @@ async def test_each_browser_gets_its_own_tracker(api):
 async def test_bad_browser_id_is_refused(api):
     for bad in ("short", "x" * 65, "../../etc", "a b c d e f g h i j"):
         assert (await api.get("/tracker", headers={"X-Browser-Id": bad})).status_code == 422
+
+
+async def test_student_can_track_a_role_the_agent_did_not_propose(api, tracker):
+    """The agent only advises. A -80 role is not proposed, but the student can still add it."""
+    from .fakes import FakeClient, reply, tool_call
+    from .test_agent import NOTICE_JSON
+    low_fit = json.dumps({"score": -80, "must_haves_met": [], "must_haves_missed": ["CTC"],
+                          "red_flags": ["24 month bond"], "summary": "Poor fit."})
+    main.app.state.agent = Agent(FakeClient(agent_replies=[
+        reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+        reply(tool_calls=[tool_call("check_eligibility", call_id="b1"), tool_call("search_knowledge", call_id="b2"),
+                          tool_call("research_company", call_id="b3"), tool_call("tracker_conflicts", call_id="b4")]),
+        reply(tool_calls=[tool_call("score_fit", call_id="c")]),
+        reply("Not recommended: long bond."),
+    ], structured_replies=[NOTICE_JSON, low_fit]), tracker)
+    events = parse_sse((await api.post("/runs", json={"notice_text": "Acme is hiring"}, headers=A)).text)
+    assert events[-1]["type"] == "done" and not any(e["type"] == "approval_required" for e in events)
+    run_id = events[0]["run_id"]
+
+    assert (await api.post(f"/runs/{run_id}/track", json={}, headers=B)).status_code == 404  # not B's run
+    r = await api.post(f"/runs/{run_id}/track", json={}, headers=A)
+    assert r.status_code == 200
+    assert "against the agent's advice" in r.json()["application"]["notes"] and "fit score -80" in r.json()["application"]["notes"]
+    assert "BEGIN:VCALENDAR" in r.json()["reminder"]["ics"]
+    assert (await api.post(f"/runs/{run_id}/track", json={}, headers=A)).status_code == 409  # once only
+    assert [a["company"] for a in (await api.get("/tracker", headers=A)).json()["applications"]] == ["Acme"]
+
+
+async def test_track_anyway_waits_for_the_run_to_finish(api):
+    events = parse_sse((await api.post("/runs", json={"notice_text": "Acme is hiring"}, headers=A)).text)
+    assert events[-1]["type"] == "approval_required"  # still waiting for the student's approval
+    r = await api.post(f"/runs/{events[0]['run_id']}/track", json={}, headers=A)
+    assert r.status_code == 409 and "finish" in r.json()["detail"]

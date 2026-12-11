@@ -3,6 +3,7 @@
 POST /runs                 start a run, stream its events
 POST /runs/{id}/stop       stop a run (the Stop button)
 POST /actions/{id}         approve or reject a pending action, stream the rest of the run
+POST /runs/{id}/track      the student's "Add to tracker anyway" after a finished run
 GET  /tracker              list the tracker
 GET  /profile              the demo profile (the form's starting values)
 GET  /knowledge            the note files, and the notes the agent saved (read-only)
@@ -25,6 +26,7 @@ load_dotenv()
 
 from .agent import Agent  # noqa: E402
 from .knowledge import read_files  # noqa: E402
+from .mcp_tracker import TrackerToolError  # noqa: E402
 from .models import Profile  # noqa: E402
 from .llm import get_client  # noqa: E402
 from .mcp_tracker import connect_tracker  # noqa: E402
@@ -128,6 +130,10 @@ class Decision(BaseModel):
     approved: bool
 
 
+class TrackRequest(BaseModel):
+    reminder: bool = True  # also add the registration deadline reminder, if the notice has one
+
+
 @app.get("/")
 async def root():
     return {"name": "Placement Copilot API", "docs": "/docs", "health": "/health",
@@ -170,6 +176,17 @@ async def stop_run(run_id: str, request: Request):
     own_run(agent, run_id, request)
     agent.cancel(run_id)
     return {"stopped": True}
+
+
+@app.post("/runs/{run_id}/track")
+async def track_anyway(run_id: str, body: TrackRequest, request: Request):
+    """The agent advises, the student decides: add a role the agent did not propose."""
+    agent: Agent = request.app.state.agent
+    state = own_run(agent, run_id, request)
+    try:
+        return await agent.track_anyway(state, body.reminder)
+    except (ValueError, TrackerToolError) as err:  # run not finished, nothing extracted, or already tracked
+        raise HTTPException(409, str(err)) from err
 
 
 @app.post("/actions/{action_id}")

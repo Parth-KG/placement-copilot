@@ -2,12 +2,13 @@
 
 An AI agent that turns a messy campus placement notice into a decision.
 Paste the notice and it extracts the details, checks your eligibility with fixed rules,
-researches the company on the web, scores the fit, checks for date clashes, and then
-**asks your permission** before it adds the role to your tracker or sets a deadline reminder.
+reads your own notes and then the web about the company, scores the fit, checks for date clashes,
+and then **asks your permission** before it adds the role to your tracker or sets a deadline reminder.
+The agent advises; you decide.
 
-- **Live app:** _add Vercel URL_
-- **API:** _add Render URL_ (free tier sleeps: the first request after a while takes about a minute)
-- **Demo video:** _add link_
+- **Live app:** https://placement-copilot-iota.vercel.app
+- **API:** https://placement-copilot-api-y11k.onrender.com (docs at `/docs`). The free tier sleeps: the first request after a while takes about a minute.
+- **Demo video:** _link added after recording_
 
 ## Why this exists
 
@@ -28,7 +29,8 @@ week of 2 to 9 Dec I had nine of them.
 | 3 | `score_fit` | LLM (gpt-oss-120b): -100 to +100 with must-haves and red flags (bond, sales role, unpaid training). |
 | 4 | `tracker_add` | MCP tool, **needs approval**. Refuses duplicates. On success, saves a markdown note about the company. |
 | 5 | `reminder_create` | MCP tool, **needs approval**; returns an `.ics` calendar file. |
-| 6 | summary | The model's final answer. |
+| 6 | summary | The model's final answer, cleaned up in code (no dashes, no default 23:59 times). |
+| You | Add to tracker anyway | Your button, not the agent's. If the agent did not propose an add (score below -30, or not eligible), you can still track the role; the note on it says it was against the agent's advice. |
 
 The model decides which tool to call and when. Steps marked 2 run together in one step.
 If the model tries to finish before the plan is done (seen live: it skipped the clash check and
@@ -39,7 +41,7 @@ A full run is 6 to 8 of the 10 allowed steps.
 
 ```mermaid
 flowchart LR
-  UI["Next.js + TypeScript<br/>(Vercel)"] -- "POST /runs, /actions/{id}<br/>Server-Sent Events" --> API["FastAPI<br/>(Render, Docker)"]
+  UI["Next.js + TypeScript<br/>(Vercel)"] -- "POST /runs, /actions/{id}, /runs/{id}/track<br/>Server-Sent Events, X-Browser-Id" --> API["FastAPI<br/>(Render, Docker)"]
   API --> Loop["Agent loop<br/>step limit 10"]
   Loop -- "tool calls" --> Groq["Groq<br/>gpt-oss-120b / 20b"]
   Loop --> Elig["Eligibility rules<br/>(plain Python)"]
@@ -54,9 +56,13 @@ flowchart LR
 - `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`, `note_save`, `notes_list`.
 - `backend/app/knowledge.py` and `backend/knowledge/`: the markdown knowledge base and BM25 search.
 - `backend/app/mcp_tracker.py`: the agent's MCP client.
-- `backend/app/main.py`: FastAPI, SSE streaming, approve and stop routes, rate limit.
+- `backend/app/main.py`: FastAPI, SSE streaming, rate limit, and the routes: `POST /runs`, `POST /actions/{id}`,
+  `POST /runs/{id}/stop`, `POST /runs/{id}/track`, `GET /tracker`, `GET /knowledge`, `GET /profile`, `GET /health`.
 - `backend/app/eligibility.py`, `guardrails.py`, `llm.py`, `observability.py`, `tools/`.
-- `frontend/`: Next.js App Router, TypeScript, Tailwind. `lib/view.ts` turns the event stream into the screen.
+- `frontend/`: Next.js App Router, TypeScript, Tailwind, Motion. `lib/api.ts` reads the event stream and sends
+  the browser id; `lib/view.ts` turns events into the screen. Components: verdict, agent log, approval card,
+  results, profile form, notes box (react-markdown with remark-gfm for the preview, no raw HTML), tracker.
+  A few small animation components are adapted from React Bits (MIT + Commons Clause, credited in each file).
 
 ### Events streamed to the browser
 
@@ -70,8 +76,8 @@ the eligibility table, fit card, clash warning and approval card from tool resul
 **Custom agent loop instead of LangGraph or the OpenAI Agents SDK.**
 The loop is about 150 lines: call the model, run the tools it asks for, feed results back,
 stop at 10 steps. I can explain and change every line live, and there is no hidden framework
-state. Trade-off: no built-in checkpointing, retries per node or graph visualisation; for an
-8-tool agent those are not worth the extra layer.
+state. Trade-off: no built-in checkpointing, retries per node or graph visualisation; for a
+9-tool agent those are not worth the extra layer.
 
 **Eligibility is plain Python, not the LLM.**
 It is number and list comparison. A model can round 59.4 up to 60 or miss a branch alias, and
@@ -82,7 +88,10 @@ reason per rule. The LLM is used where judgement is needed: reading messy text a
 When the model asks for `tracker_add` or `reminder_create`, the server stores a pending action
 with an id and pauses the run. Only `POST /actions/{id}` runs it, with the stored arguments,
 and the id is deleted on use, so it cannot be replayed or forged. Hiding a button in the UI
-would not be a gate.
+would not be a gate. The gate stops the agent from writing on its own; it does not stop you. When the
+agent advises against a role, "Add to tracker anyway" (`POST /runs/{id}/track`) adds it on your click,
+after the run has finished, once, only from the browser that started the run, with facts from the run's
+state.
 
 **Tools read facts from server state, not from model arguments.**
 `check_eligibility` and `score_fit` take no arguments: they read the extracted notice from the
@@ -178,10 +187,11 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 59 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 61 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
+- Add to tracker anyway: works on a role the agent scored -80, only after the run has finished, only once, only from the browser that started the run, and adds the reminder.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
 - MCP server: tools listed, each owner sees only their own rows, clashes, duplicates and notes, old tables get the owner column, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
 - API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.

@@ -442,6 +442,29 @@ class Agent:
 
     # ---------- Human in the loop ----------
 
+    async def track_anyway(self, state: RunState, with_reminder: bool = True) -> dict:
+        """The student's own "Add to tracker anyway" button. The agent only advises: if it did not
+        propose an add (low score, not eligible), the student can still decide to track the role.
+        Same code path as an approved add, with facts from the run's state, never from the model.
+        The click is the approval, so there is no pending action."""
+        if state.status != "done":
+            raise ValueError("Wait for the run to finish first.")
+        if state.notice is None:
+            raise ValueError("Nothing was read from this notice, so there is nothing to add.")
+        if state.added:
+            raise ValueError("This role was already added in this run.")
+        notice = state.notice
+        verdict = ("eligible" if state.eligibility and state.eligibility.eligible
+                   else "not eligible by the rules" if state.eligibility else "eligibility not checked")
+        score = f"fit score {state.fit.score}" if state.fit else "no fit score"
+        result = await _tracker_add(self, state, TrackerAddArgs(
+            role=notice.roles[0] if notice.roles else "Role not stated",
+            notes=f"Added by the student against the agent's advice ({verdict}, {score})."))
+        reminder = None
+        if with_reminder and notice.registration_deadline:
+            reminder = await _reminder(self, state, NoArgs())
+        return {"application": result, "reminder": reminder}
+
     async def decide(self, action_id: str, approved: bool) -> AsyncIterator[dict]:
         """Approve or reject a pending action, then continue the run."""
         action = self.pending.pop(action_id, None)  # pop: an action can be used only once
