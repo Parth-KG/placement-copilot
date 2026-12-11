@@ -187,14 +187,14 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 63 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 64 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Add to tracker anyway: works on a role the agent scored -80, only after the run has finished, only once, only from the browser that started the run, and adds the reminder.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
 - MCP server: tools listed, each owner sees only their own rows, clashes, duplicates and notes, old tables get the owner column, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
-- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
+- API: SSE format, keep-alive comments during long waits, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
 - Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, note files are still searched if the database fails, duplicates are refused, web hits about other companies are dropped.

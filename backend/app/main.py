@@ -8,6 +8,7 @@ GET  /tracker              list the tracker
 GET  /profile              the demo profile (the form's starting values)
 GET  /knowledge            the note files, and the notes the agent saved (read-only)
 """
+import asyncio
 import json
 import os
 import re
@@ -35,6 +36,7 @@ from .profile import DEMO_PROFILE  # noqa: E402
 
 MAX_NOTICE_CHARS = int(os.getenv("MAX_NOTICE_CHARS", "12000"))
 MAX_NOTE_CHARS = 20000  # per edited note file
+KEEPALIVE_SECONDS = 15.0  # an SSE comment this often while the agent waits, so proxies do not drop the stream
 RUNS_PER_HOUR = int(os.getenv("RUNS_PER_HOUR", "20"))
 
 
@@ -103,10 +105,28 @@ def own_run(agent: Agent, run_id: str, request: Request):
 
 def sse(events: AsyncIterator[dict], agent: Agent, run_id: str) -> StreamingResponse:
     async def stream():
+        # Seen live (#59): when Groq made the agent wait (per-minute limit), nothing was sent for over a minute,
+        # the connection was cut on the way to the browser, and the run ended on screen with no result.
+        # A comment line (": keep-alive") every 15 s keeps it open; the browser ignores lines without "data:".
+        it = events.__aiter__()
+        pending = None
         try:
-            async for event in events:
+            while True:
+                if pending is None:
+                    pending = asyncio.ensure_future(it.__anext__())
+                done, _ = await asyncio.wait({pending}, timeout=KEEPALIVE_SECONDS)
+                if not done:
+                    yield ": keep-alive\n\n"
+                    continue
+                task, pending = pending, None
+                try:
+                    event = task.result()
+                except StopAsyncIteration:
+                    break
                 yield f"data: {json.dumps(event, default=str)}\n\n"
         finally:
+            if pending is not None:
+                pending.cancel()
             # If the browser aborted (Stop button or closed tab) mid-run, stop the run too.
             state = agent.runs.get(run_id)
             if state and state.status == "running":

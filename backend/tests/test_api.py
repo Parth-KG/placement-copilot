@@ -150,3 +150,22 @@ async def test_track_anyway_waits_for_the_run_to_finish(api):
     assert events[-1]["type"] == "approval_required"  # still waiting for the student's approval
     r = await api.post(f"/runs/{events[0]['run_id']}/track", json={}, headers=A)
     assert r.status_code == 409 and "finish" in r.json()["detail"]
+
+
+async def test_slow_runs_get_keep_alive_comments(api, monkeypatch):
+    """A long wait inside the agent sends ": keep-alive" lines, and the events still arrive in order."""
+    import asyncio
+    monkeypatch.setattr(main, "KEEPALIVE_SECONDS", 0.05)
+
+    async def slow_events():
+        yield {"type": "run_started", "run_id": "x"}
+        await asyncio.sleep(0.2)
+        yield {"type": "done", "status": "done", "summary": "ok"}
+
+    class Dummy:
+        runs = {}
+    response = main.sse(slow_events(), Dummy(), "x")
+    chunks = [c async for c in response.body_iterator]
+    text = "".join(c if isinstance(c, str) else c.decode() for c in chunks)
+    assert ": keep-alive" in text
+    assert [e["type"] for e in parse_sse(text)] == ["run_started", "done"]
