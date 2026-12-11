@@ -178,3 +178,28 @@ async def test_reminder_is_sent_only_once(profile, tracker):
     events = await collect(agent.run(state))
     assert sum(e["type"] == "note" for e in events) == 1
     assert events[-1] == {"type": "done", "status": "done", "summary": "Still done."}
+
+
+async def test_reminder_is_asked_for_after_an_approved_add(profile, tracker, monkeypatch):
+    """Seen live: after tracker_add was approved, the model wrote its summary without proposing the reminder."""
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    client = FakeClient(
+        agent_replies=[
+            reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("tracker_conflicts", call_id="b3")]),
+            reply(tool_calls=[tool_call("score_fit", call_id="c")]),
+            reply(tool_calls=[tool_call("tracker_add", {"role": "SDE at Acme"}, call_id="d")]),
+            reply("Added."),  # forgets the reminder
+            reply(tool_calls=[tool_call("reminder_create", call_id="e")]),
+        ],
+        structured_replies=[NOTICE_JSON, FIT_JSON],
+    )
+    agent = Agent(client, tracker)
+    state = agent.start("Acme is hiring...", profile)
+    events = await collect(agent.run(state))
+    events = await collect(agent.decide(events[-1]["action_id"], approved=True))
+
+    assert any(e["type"] == "note" and "reminder_create" in e["message"] for e in events)
+    assert events[-1]["type"] == "approval_required" and events[-1]["tool"] == "reminder_create"
+    assert [a["role"] for a in await tracked(tracker)] == ["SDE"]  # "at Acme" stripped

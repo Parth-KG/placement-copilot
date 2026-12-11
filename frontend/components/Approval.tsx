@@ -13,7 +13,7 @@ export function ApprovalCard({ pending, busy, onDecide }: {
       <p className="mb-4 text-lg font-medium">
         {isReminder
           ? <>Create a reminder for the <b>{pending.company}</b> registration deadline?</>
-          : <>Add <b>{String(pending.args.role)}</b> at <b>{pending.company}</b> to your tracker?</>}
+          : <>Add <b>{roleOnly(String(pending.args.role), pending.company)}</b> at <b>{pending.company}</b> to your tracker?</>}
       </p>
       <p className="mb-4 text-xs text-zinc-400">
         The agent has paused. Nothing is written until you choose; the server only runs this exact action, once.
@@ -30,4 +30,10 @@ export function ApprovalCard({ pending, busy, onDecide }: {
       </div>
     </section>
   );
+}
+
+// The model sometimes writes "Role at Company" as the role. Drop the company part so it is not shown twice.
+function roleOnly(role: string, company: string | null): string {
+  if (!company) return role;
+  return role.replace(new RegExp(`\\s+(at|@|-)\\s+${company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i"), "");
 }

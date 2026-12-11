@@ -30,14 +30,14 @@ week of 2 to 9 Dec I had nine of them.
 | 6 | summary | The model's final answer. |
 
 The model decides which tool to call and when. Steps marked 2 run together in one step.
-A full run is 6 of the 8 allowed steps.
+A full run is 6 to 8 of the 10 allowed steps.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   UI["Next.js + TypeScript<br/>(Vercel)"] -- "POST /runs, /actions/{id}<br/>Server-Sent Events" --> API["FastAPI<br/>(Render, Docker)"]
-  API --> Loop["Agent loop<br/>step limit 8"]
+  API --> Loop["Agent loop<br/>step limit 10"]
   Loop -- "tool calls" --> Groq["Groq<br/>gpt-oss-120b / 20b"]
   Loop --> Elig["Eligibility rules<br/>(plain Python)"]
   Loop --> Tavily["Tavily search"]
@@ -63,7 +63,7 @@ the eligibility table, fit card, clash warning and approval card from tool resul
 
 **Custom agent loop instead of LangGraph or the OpenAI Agents SDK.**
 The loop is about 150 lines: call the model, run the tools it asks for, feed results back,
-stop at 8 steps. I can explain and change every line live, and there is no hidden framework
+stop at 10 steps. I can explain and change every line live, and there is no hidden framework
 state. Trade-off: no built-in checkpointing, retries per node or graph visualisation; for an
 8-tool agent those are not worth the extra layer.
 
@@ -104,7 +104,7 @@ Output is validated again with Pydantic; on failure the model gets the error and
   ignore model-supplied facts.
 - `score_fit` never sees the raw notice, only extracted fields.
 - Tool errors go back to the model as structured errors; model failures end the run with a clear error.
-- 8-step limit, 30 s model timeout with 2 retries, notice length cap, 20 runs per IP per hour.
+- 10-step limit, 30 s model timeout with 2 retries, notice length cap, 20 runs per IP per hour.
 - Public demo profile only (branch, batch, marks). No names, phones or emails.
 
 ## Run locally

@@ -14,6 +14,7 @@ called with that action's id, runs it, with the arguments that were stored,
 not anything the browser sends. Hiding a button in the UI is not a gate.
 """
 import json
+import re
 import os
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -31,7 +32,7 @@ from .tools.extract import extract_notice
 from .tools.research import ResearchUnavailable, research_company
 from .tools.score import score_fit
 
-MAX_STEPS = int(os.getenv("MAX_AGENT_STEPS", "8"))
+MAX_STEPS = int(os.getenv("MAX_AGENT_STEPS", "10"))
 
 SYSTEM = """You are Placement Copilot, an agent that helps a final-year student handle a campus placement notice.
 The student pasted a notice. You cannot read it directly; use the tools.
@@ -84,6 +85,7 @@ class RunState:
     fit: FitScore | None = None
     used_tools: set[str] = field(default_factory=set)  # run or proposed (approved or not)
     nudged: bool = False
+    added: bool = False  # tracker_add was approved and ran
 
 
 # ---------- Tools ----------
@@ -149,10 +151,16 @@ async def _tracker_list(agent: "Agent", state: RunState, _: NoArgs) -> dict:
     return await agent.tracker.call("tracker_list", {})
 
 
+def _role_only(role: str, company: str) -> str:
+    """The model sometimes writes "Role at Company" as the role; keep just the role."""
+    return re.sub(rf"\s+(at|@|-)\s+{re.escape(company)}\s*$", "", role, flags=re.IGNORECASE)
+
+
 async def _tracker_add(agent: "Agent", state: RunState, args: TrackerAddArgs) -> dict:
     notice = _need_notice(state)
+    state.added = True
     return await agent.tracker.call("tracker_add", {
-        "company": notice.company, "role": args.role, "notes": args.notes,
+        "company": notice.company, "role": _role_only(args.role, notice.company), "notes": args.notes,
         "registration_deadline": notice.registration_deadline.isoformat() if notice.registration_deadline else None,
         "test_dates": [d.isoformat() for d in notice.test_dates],
     })
@@ -305,6 +313,9 @@ class Agent:
         if (not missing and state.eligibility and state.eligibility.eligible and state.fit
                 and state.fit.score > -30 and "tracker_add" not in state.used_tools):
             missing.append("tracker_add")
+        if (state.added and state.notice.registration_deadline
+                and "reminder_create" not in state.used_tools):
+            missing.append("reminder_create")
         return missing
 
     async def _handle_call(self, state: RunState, call) -> AsyncIterator[dict]:
