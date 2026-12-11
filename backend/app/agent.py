@@ -60,10 +60,19 @@ Rules:
 - If a tool fails, say so in the summary instead of guessing."""
 
 
+RATE_LIMIT_MESSAGE = ("The AI provider's usage limit for this app is used up for now. "
+                      "Please try again in a few minutes.")
+
+
+def is_rate_limit(err: Exception) -> bool:
+    return type(err).__name__ == "RateLimitError" or getattr(err, "status_code", None) == 429
+
+
 def tidy_summary(text: str) -> str:
     """Small fixes the prompt does not always get: dashes and the default 23:59 deadline time.
     Seen live (#32): "Yes \u2013 you meet", "4.5\u20136.0 LPA", "13 Dec 2026 23:59"."""
-    text = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1 to \2", text)  # 4.5-6.0 -> 4.5 to 6.0
+    text = re.sub(r"(\d)\s*[\u2010\u2011\u2013\u2014]\s*(\d)", r"\1 to \2", text)  # 4.5-6.0 -> 4.5 to 6.0
+    text = re.sub(r"[\u2010\u2011]", "-", text)                      # non-breaking hyphens -> plain "-"
     text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", text)                 # other dashes -> comma
     text = re.sub(r"\b(\d+(?:\.\d+)?) to \1\b", r"\1", text)            # "9 to 9 LPA" -> "9 LPA"
     return re.sub(r"(\s+at)?[ T]23:59(:00)?\b", "", text)  # "closes at 23:59" -> "closes"
@@ -93,6 +102,7 @@ class RunState:
     messages: list[dict] = field(default_factory=list)
     steps: int = 0
     cancelled: bool = False
+    rate_limited: bool = False  # a model call hit the provider's limit: stop instead of retrying
     status: str = "running"  # running | waiting_approval | done | error | cancelled
     notice: NoticeDetails | None = None
     eligibility: EligibilityResult | None = None
@@ -332,7 +342,9 @@ class Agent:
                                or "final answer")
             except Exception as err:  # network, rate limit, timeout: end the run with a clear error
                 state.status = "error"
-                yield {"type": "error", "message": f"The model call failed: {type(err).__name__}: {err}"}
+                # Never show the provider's raw error: it is noisy and names the account (#57).
+                yield {"type": "error", "message": RATE_LIMIT_MESSAGE if is_rate_limit(err)
+                       else f"The model call failed ({type(err).__name__}). Please try again."}
                 return
             msg = response.choices[0].message
             tool_calls = msg.tool_calls or []
@@ -376,6 +388,10 @@ class Agent:
                         paused = True
             if paused:
                 state.status = "waiting_approval"
+                return
+            if state.rate_limited:
+                state.status = "error"
+                yield {"type": "error", "message": RATE_LIMIT_MESSAGE}
                 return
 
     @staticmethod
@@ -427,6 +443,9 @@ class Agent:
         except ToolError as err:
             return self._fail(state, tool_call_id, tool.name, str(err))
         except Exception as err:  # a tool crash goes back to the model as data, not a 500
+            if is_rate_limit(err):  # retrying only burns more of the limit, so the run stops after this step
+                state.rate_limited = True
+                return self._fail(state, tool_call_id, tool.name, RATE_LIMIT_MESSAGE)
             return self._fail(state, tool_call_id, tool.name, f"{type(err).__name__}: {err}")
         self._tool_message(state, tool_call_id, result)
         return {"type": "tool_result", "tool": tool.name, "ok": True, "result": result, "call_id": tool_call_id}

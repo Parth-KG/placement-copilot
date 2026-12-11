@@ -341,3 +341,23 @@ async def test_notes_search_survives_a_database_error(profile, tracker):
     state.notice = NoticeDetails.model_validate_json(NOTICE_JSON)
     result = await _knowledge(agent, state, KnowledgeArgs())
     assert "note files only" in result["warning"] and "results" in result
+
+
+async def test_rate_limit_stops_the_run_with_a_plain_message(profile, tracker):
+    """Seen live (#57): Groq's daily limit ran out; the screen showed the raw error with the account id,
+    and the agent called extract_notice again, burning more of the limit."""
+    class RateLimitError(Exception):
+        status_code = 429
+
+    client = FakeClient(agent_replies=[reply(tool_calls=[tool_call("extract_notice", call_id="a")])],
+                        structured_replies=[RateLimitError("Rate limit reached ... org_01secret ... TPD")])
+    agent = Agent(client, tracker)
+    events = await collect(agent.run(agent.start("Acme is hiring...", profile)))
+    assert events[-1]["type"] == "error" and "usage limit" in events[-1]["message"]
+    assert not any("org_01secret" in json.dumps(e) for e in events)
+    assert len(client.agent_replies) == 0  # no second model call after the limit
+
+
+def test_tidy_handles_non_breaking_hyphens():
+    from app.agent import tidy_summary
+    assert tidy_summary("a 24\u2011month bond, 4.5\u20116 LPA") == "a 24-month bond, 4.5 to 6 LPA"

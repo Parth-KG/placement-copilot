@@ -187,7 +187,7 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 61 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 63 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -251,7 +251,7 @@ onsite work mode invented twice.
 ## Known limitations
 
 - Text input only: scanned PDFs need OCR first.
-- Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits.
+- Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits. On Groq's free plan each model allows 200,000 tokens a day, about 70 runs; when it runs out, the app stops the run and says so in plain words instead of retrying.
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
 - No login: the profile form is saved in the browser and sent with each run (the demo profile is the default).
 - The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
