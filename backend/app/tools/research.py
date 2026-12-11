@@ -37,7 +37,13 @@ GENERIC = {"labs", "lab", "systems", "technologies", "technology", "tech", "solu
 OTHER_FIRM = (GENERIC - {"pvt", "private", "ltd", "limited", "inc", "llp", "india"}) | {
     "exports", "properties", "industries", "enterprises", "ventures", "infotech", "foods", "traders", "pharma",
     "motors", "finance", "capital", "holdings", "media", "retail", "healthcare", "infra", "associates",
-    "international", "overseas", "corporation", "corp", "constructions", "agency"}
+    "international", "overseas", "corporation", "corp", "constructions", "agency",
+    # seen live: "VELMORA PROPERTY GROUP LTD" for "Velmora Systems"
+    "property", "estate", "estates", "builders", "developers", "homes", "housing", "trading", "logistics",
+    "textiles", "garments", "jewellers", "hotels", "hospitality", "travels", "education", "academy", "institute",
+    "clinic", "hospital", "studio", "studios", "designs", "marketing", "advisors", "advisory", "partners",
+    "investments", "securities", "insurance", "energy", "power", "solar", "chemicals", "metals", "steel",
+    "plastics", "packaging", "automobiles", "auto", "electronics", "electricals", "engineering", "projects"}
 
 
 def mentions(company: str, text: str) -> bool:

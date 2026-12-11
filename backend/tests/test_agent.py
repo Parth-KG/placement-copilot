@@ -361,3 +361,6 @@ async def test_rate_limit_stops_the_run_with_a_plain_message(profile, tracker):
 def test_tidy_handles_non_breaking_hyphens():
     from app.agent import tidy_summary
     assert tidy_summary("a 24\u2011month bond, 4.5\u20116 LPA") == "a 24-month bond, 4.5 to 6 LPA"
+    assert tidy_summary("Bond \u2013 none mentioned.\nRed flags \u2014 none.") == "Bond: none mentioned.\nRed flags: none."
+    assert tidy_summary("Fit is poor \u2013 the bond is long, and the role is sales.") == \
+        "Fit is poor: the bond is long, and the role is sales."

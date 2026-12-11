@@ -27,6 +27,7 @@ def test_research_drops_a_different_firm_with_the_same_name():
     assert not mentions("Velmora Systems", "Velmora Consulting Llp - 2026 Company Profile")
     assert not mentions("Velmora Systems", "VELMORA EXPORTS PRIVATE LIMITED - 2026 Company Profile")
     assert not mentions("Velmora Systems", "VELMORA PROPERTIES (OPC) PRIVATE LIMITED")
+    assert not mentions("Velmora Systems", "VELMORA PROPERTY GROUP LTD people - GOV.UK")
     assert mentions("Velmora Systems", "Velmora Systems Pvt Ltd: data analytics consultancy")
     assert mentions("Crazibrain Solutions Pvt. Ltd.", "Crazibrain is hiring freshers in Noida")  # short name still ok
     assert mentions("Nebula9.ai", "Nebula9.ai is an enterprise AI company")

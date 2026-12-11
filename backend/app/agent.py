@@ -73,6 +73,7 @@ def tidy_summary(text: str) -> str:
     Seen live (#32): "Yes \u2013 you meet", "4.5\u20136.0 LPA", "13 Dec 2026 23:59"."""
     text = re.sub(r"(\d)\s*[\u2010\u2011\u2013\u2014]\s*(\d)", r"\1 to \2", text)  # 4.5-6.0 -> 4.5 to 6.0
     text = re.sub(r"[\u2010\u2011]", "-", text)                      # non-breaking hyphens -> plain "-"
+    text = re.sub(r"(?m)^(\W{0,3}[\w ()/%]{1,30}?)\s+[\u2013\u2014]\s+", r"\1: ", text)  # "Bond - none" at a line start -> "Bond: none"
     text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", text)                 # other dashes -> comma
     text = re.sub(r"\b(\d+(?:\.\d+)?) to \1\b", r"\1", text)            # "9 to 9 LPA" -> "9 LPA"
     return re.sub(r"(\s+at)?[ T]23:59(:00)?\b", "", text)  # "closes at 23:59" -> "closes"
