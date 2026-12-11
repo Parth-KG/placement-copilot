@@ -41,9 +41,17 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Placement Copilot", lifespan=lifespan)
+
+
+def allowed_origins() -> list[str]:
+    # Browsers send the origin with no trailing slash, so a pasted "https://x.vercel.app/" would never match.
+    raw = os.getenv("FRONTEND_ORIGINS", "http://localhost:3000")
+    return [o.strip().strip("'\"").rstrip("/") for o in raw.split(",") if o.strip()]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_ORIGINS", "http://localhost:3000").split(","),
+    allow_origins=allowed_origins(),
     allow_methods=["*"], allow_headers=["*"],
 )
 
@@ -86,6 +94,12 @@ class RunRequest(BaseModel):
 
 class Decision(BaseModel):
     approved: bool
+
+
+@app.get("/")
+async def root():
+    return {"name": "Placement Copilot API", "docs": "/docs", "health": "/health",
+            "app": "Open the frontend to use the agent."}
 
 
 @app.get("/health")
