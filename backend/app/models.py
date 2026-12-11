@@ -8,6 +8,7 @@ The extractor must never guess.
 """
 from datetime import date, datetime
 from enum import Enum
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -52,17 +53,22 @@ class NoticeDetails(Strict):
 
 # ---------- The student ----------
 
+ShortText = Annotated[str, Field(min_length=1, max_length=120)]
+
+
 class Profile(Strict):
-    """Demo profile only: marks and branch, no phone or email (the app is public)."""
-    name: str
-    branch: str
-    batch: int
-    x_percent: float
-    xii_percent: float
-    ug_cgpa: float
-    active_backlogs: int
-    preferences: list[str] = []
-    dealbreakers: list[str] = []
+    """The student. Sent by the browser (the profile form) or the demo profile by default.
+    Marks and branch only: no phone, email or address, because the app is public and runs are traced.
+    The limits are checked by code before a run starts, so a typo like CGPA 79.4 is refused, not used."""
+    name: str = Field("Student", max_length=60)
+    branch: str = Field(min_length=1, max_length=60)
+    batch: int = Field(ge=2000, le=2040)
+    x_percent: float = Field(ge=0, le=100)
+    xii_percent: float = Field(ge=0, le=100)
+    ug_cgpa: float = Field(ge=0, le=10)
+    active_backlogs: int = Field(ge=0, le=50)
+    preferences: list[ShortText] = Field(default=[], max_length=8)
+    dealbreakers: list[ShortText] = Field(default=[], max_length=8)
 
 
 # ---------- Eligibility (computed in plain Python, never by the LLM) ----------

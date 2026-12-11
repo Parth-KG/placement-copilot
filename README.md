@@ -165,16 +165,16 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 48 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 51 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
 - MCP server: tools listed, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
-- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
+- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
-- Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, duplicates are refused, web hits about other companies are dropped.
+- Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, note files are still searched if the database fails, duplicates are refused, web hits about other companies are dropped.
 - Completion check: an agent that stops early is reminded once per missing step, including skipped research (then a new score) and the reminder after an approved add.
 
 ### Extraction eval on real notices
@@ -230,13 +230,21 @@ onsite work mode invented twice.
 - Text input only: scanned PDFs need OCR first.
 - Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits.
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
-- One demo profile; no login.
+- No login: the profile form is saved in the browser and sent with each run (the demo profile is the default).
 - The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
 - Research filtering keeps pages that name the company, so a different firm with the same name (for example "Velmora Group" for "Velmora Systems") can still slip through. Notes in the knowledge base are the fix for companies that matter.
 - The sample notices use fictional companies; their knowledge files are marked as demo notes.
 - CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
 - The schema has no field for rules like "graduation completed", age limits or excluded branches, so the eligibility check cannot apply them (the ICICI notice in the eval needs graduates only; the app says eligible).
 - None of the 10 eval notices has a CGPA cut-off; that path is covered by unit tests only.
+
+## Future work
+
+- **Fill the profile from a resume**, with a confirm screen before any run uses it. Not built: most resumes
+  leave out Class X and XII marks and backlogs (the fields eligibility depends on), a wrong mark gives a wrong
+  verdict, and a resume carries contact details that should not reach the model or the traces.
+- A fresh set of notices the prompt has never seen, for an unbiased extraction score.
+- Runs and approvals in Postgres instead of memory, so the API can run on more than one instance.
 
 ## How AI tools were used
 

@@ -65,7 +65,7 @@ def tidy_summary(text: str) -> str:
     Seen live (#32): "Yes \u2013 you meet", "4.5\u20136.0 LPA", "13 Dec 2026 23:59"."""
     text = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1 to \2", text)  # 4.5-6.0 -> 4.5 to 6.0
     text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", text)                 # other dashes -> comma
-    return re.sub(r"[ T]23:59(:00)?\b", "", text)
+    return re.sub(r"(\s+at)?[ T]23:59(:00)?\b", "", text)  # "closes at 23:59" -> "closes"
 
 
 class Tracker(Protocol):
@@ -160,19 +160,30 @@ async def _research(agent: "Agent", state: RunState, args: ResearchArgs) -> dict
 async def _knowledge(agent: "Agent", state: RunState, args: KnowledgeArgs) -> dict:
     notice = _need_notice(state)
     chunks = load_files()
-    saved = (await agent.tracker.call("notes_list", {})).get("notes", [])
+    warning = None
+    try:
+        saved = (await agent.tracker.call("notes_list", {})).get("notes", [])
+    except Exception as err:  # the markdown files still work without the database
+        saved, warning = [], f"Saved notes could not be loaded ({type(err).__name__}); searched the note files only."
     for n in saved:
         chunks += split_markdown(n["markdown"], f"note:{n['company']}")
     query = f"{notice.company} {args.query or ''}".strip()
     results = [{"source": c.source, "heading": c.heading, "text": c.text[:600], "score": s}
                for c, s in bm25(query, chunks, k=4)]
     state.knowledge = results
-    return {"query": query, "results": results}
+    return {"query": query, "results": results} | ({"warning": warning} if warning else {})
 
 
 async def _score(agent: "Agent", state: RunState, _: NoArgs) -> dict:
-    state.fit = await score_fit(agent.client, _need_notice(state), state.profile, state.eligibility, state.research,
-                                state.knowledge)
+    fit = await score_fit(agent.client, _need_notice(state), state.profile, state.eligibility, state.research,
+                          state.knowledge)
+    # The fit card shows these strings on screen, so they get the same clean-up as the summary.
+    state.fit = fit.model_copy(update={
+        "summary": tidy_summary(fit.summary),
+        "red_flags": [tidy_summary(f) for f in fit.red_flags],
+        "must_haves_met": [tidy_summary(f) for f in fit.must_haves_met],
+        "must_haves_missed": [tidy_summary(f) for f in fit.must_haves_missed],
+    })
     return state.fit.model_dump(mode="json")
 
 

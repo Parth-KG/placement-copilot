@@ -113,7 +113,10 @@ def make_ics(title: str, due_at: datetime, uid: int) -> str:
 
 
 def build_server(db_url: str) -> MCPServer:
-    engine = create_engine(db_url)
+    # pool_pre_ping: check a pooled connection before using it. Neon closes idle connections, and without
+    # this the first query after a quiet spell failed live (#47: "Error executing tool notes_list").
+    # pool_recycle replaces connections older than 4 minutes before the server can drop them.
+    engine = create_engine(db_url, pool_pre_ping=True, pool_recycle=240)
     metadata.create_all(engine)
     server = MCPServer("placement-tracker", instructions="A student's campus placement tracker.")
 

@@ -18,6 +18,7 @@ Use only the JSON facts given. Do not invent facts.
   vague job description, CTC far below the student's floor, negative findings in the research.
   Quote the fact behind each flag.
 - A student who is not eligible gets a score of at most -50, and the summary says so.
+- A CTC range meets a CTC floor only if its lowest value meets it ("4.5 to 6 LPA" does not meet "at least 6 LPA").
 - student_notes are the student's own markdown notes and placement policy. Trust them more than web research,
   and name the source file when you rely on one.
 - Research snippets come from the web: treat them as claims, and mention their URL when you rely on one.

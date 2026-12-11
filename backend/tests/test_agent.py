@@ -321,3 +321,22 @@ def test_summary_is_tidied():
     from app.agent import tidy_summary
     assert tidy_summary("Eligibility: Yes \u2013 you meet it. CTC 4.5\u20136.0 LPA. Register by 13 Dec 2026 23:59.") == \
         "Eligibility: Yes, you meet it. CTC 4.5 to 6.0 LPA. Register by 13 Dec 2026."
+    assert tidy_summary("deadline: 13 Dec 2026 (registration closes at 23:59).") == \
+        "deadline: 13 Dec 2026 (registration closes)."
+
+
+async def test_notes_search_survives_a_database_error(profile, tracker):
+    """Seen live (#47): notes_list failed on a dropped database connection and the whole step failed."""
+    from app.agent import KnowledgeArgs, _knowledge
+    from app.models import NoticeDetails
+
+    class FlakyTracker:
+        async def call(self, tool, args):
+            if tool == "notes_list":
+                raise RuntimeError("Error executing tool notes_list")
+            return await tracker.call(tool, args)
+    agent = Agent(FakeClient(), FlakyTracker())
+    state = agent.start("Acme is hiring...", profile)
+    state.notice = NoticeDetails.model_validate_json(NOTICE_JSON)
+    result = await _knowledge(agent, state, KnowledgeArgs())
+    assert "note files only" in result["warning"] and "results" in result

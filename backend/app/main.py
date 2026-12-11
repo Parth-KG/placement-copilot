@@ -4,7 +4,7 @@ POST /runs                 start a run, stream its events
 POST /runs/{id}/stop       stop a run (the Stop button)
 POST /actions/{id}         approve or reject a pending action, stream the rest of the run
 GET  /tracker              list the tracker
-GET  /profile              the demo profile
+GET  /profile              the demo profile (the form's starting values)
 """
 import json
 import os
@@ -22,6 +22,7 @@ from pydantic import BaseModel
 load_dotenv()
 
 from .agent import Agent  # noqa: E402
+from .models import Profile  # noqa: E402
 from .llm import get_client  # noqa: E402
 from .mcp_tracker import connect_tracker  # noqa: E402
 from .observability import flush  # noqa: E402
@@ -90,6 +91,9 @@ def sse(events: AsyncIterator[dict], agent: Agent, run_id: str) -> StreamingResp
 
 class RunRequest(BaseModel):
     notice_text: str
+    # The student's own profile from the form. Optional: without it the demo profile is used.
+    # Pydantic checks every limit (CGPA 0 to 10, percentages 0 to 100...), so a bad value is a 422, not a wrong verdict.
+    profile: Profile | None = None
 
 
 class Decision(BaseModel):
@@ -121,7 +125,7 @@ async def start_run(body: RunRequest, request: Request):
         raise HTTPException(413, f"Notice is too long ({len(text)} characters, limit {MAX_NOTICE_CHARS}).")
     check_rate_limit(request.client.host if request.client else "unknown")
     agent: Agent = request.app.state.agent
-    state = agent.start(text, DEMO_PROFILE)
+    state = agent.start(text, body.profile or DEMO_PROFILE)
     return sse(agent.run(state), agent, state.id)
 
 
