@@ -132,11 +132,12 @@
     <div class="flow">
       <div class="node in" style="--d:.5s"><div class="n">01 · LLM</div><div class="t">Extract</div><div class="s">CTC, bond, cut-offs, deadline into a strict schema</div></div>
       <div class="node in" style="--d:.8s"><div class="n">02 · CODE</div><div class="t">Check</div><div class="s">Eligibility by fixed rules, not by the AI</div></div>
-      <div class="node in" style="--d:1.1s"><div class="n">03 · WEB</div><div class="t">Research</div><div class="s">Reviews, bond complaints, with sources</div></div>
+      <div class="node in" style="--d:1.1s"><div class="n">03 · SEARCH</div><div class="t">Research</div><div class="s">My own notes first, then the web, with sources</div></div>
       <div class="node in" style="--d:1.4s"><div class="n">04 · LLM</div><div class="t">Score</div><div class="s">Fit from -100 to +100, with red flags</div></div>
       <div class="node in" style="--d:1.7s"><div class="n">05 · MCP</div><div class="t">Clash</div><div class="s">Tests on the same or next day</div></div>
       <div class="node gate in" style="--d:2.0s"><div class="n">06 · YOU</div><div class="t">Approve</div><div class="s">Nothing is written until you say yes</div></div>
     </div>
+    <p class="lead in" style="--d:2.6s;margin-top:60px">If the model tries to stop early, code checks the plan and reminds it what is left.</p>
   </section>
 
   <!-- 4. Demo cue -->
@@ -180,7 +181,22 @@
     </div>
   </section>
 
-  <!-- 7. Stack -->
+  <!-- 7. Eval on real notices -->
+  <section class="scene" data-name="Eval">
+    <div class="kicker in">Tested on real notices</div>
+    <h2 class="in" style="--d:.15s;margin-top:18px">10 notices from my college. <span class="grad">88% to 98%.</span></h2>
+    <div class="vs">
+      <div class="col in" style="--d:.6s"><h3>What the first run caught</h3><ul>
+        <li data-i="✕">"B.Tech &amp; BCA" read as branches: told an IT student "not eligible"</li>
+        <li data-i="✕">"Today, EOD" turned into a made-up date</li>
+        <li data-i="✕">"Internship + 1 year" bond read as 12 months</li></ul></div>
+      <div class="col pick in" style="--d:1.2s"><h3>After the fixes <span class="badge">Run 3</span></h3><ul>
+        <li data-i="✓">98% of fields right (502 of 510)</li>
+        <li data-i="✓">Same eligibility verdict in 29 of 30 runs</li>
+        <li data-i="✓">Branch bug fixed in code, so it cannot come back</li></ul></div>
+    </div>
+  </section>
+  <!-- 8. Stack -->
   <section class="scene" data-name="Stack">
     <div class="kicker in">Built with</div>
     <h2 class="in" style="--d:.15s;margin-top:18px">Production pieces, <span class="grad">end to end.</span></h2>
@@ -191,11 +207,11 @@
       <div class="tile pop" style="--d:.85s">MCP<small>tracker as its own server</small></div>
       <div class="tile pop" style="--d:1s">Postgres on Neon<small>memory across sessions</small></div>
       <div class="tile pop" style="--d:1.15s">Langfuse<small>every call traced</small></div>
-      <div class="tile pop" style="--d:1.3s">31 tests<small>gate, rules, loop, MCP</small></div>
+      <div class="tile pop" style="--d:1.3s">50 tests + an eval<small>gate, rules, loop, MCP, 10 real notices</small></div>
     </div>
   </section>
 
-  <!-- 8. Outro -->
+  <!-- 9. Outro -->
   <section class="scene" data-name="Outro">
     <div class="center"><div>
       <div class="logo" style="width:120px;height:120px;border-radius:30px;margin-bottom:40px"><svg width="64" height="64" viewBox="0 0 32 32"><path d="M16 4l2.8 9.2L28 16l-9.2 2.8L16 28l-2.8-9.2L4 16l9.2-2.8z" fill="#fff"/></svg></div>
