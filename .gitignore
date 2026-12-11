@@ -10,3 +10,6 @@ node_modules/
 .DS_Store
 .env*
 !.env.example
+
+# Private build log (not for the public repo)
+CONTEXT.md
