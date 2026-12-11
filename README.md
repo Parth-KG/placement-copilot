@@ -61,7 +61,8 @@ flowchart LR
 ### Events streamed to the browser
 
 `run_started`, `warning` (injection tripwire), `step`, `tool_call`, `tool_result`,
-`approval_required`, `done`, `error`. The UI shows them as a live timeline and renders
+`approval_required`, `note` (completion check), `done`, `error`. A `tool_result` for an action
+the student rejected carries `rejected: true`. The UI shows them as a live timeline and renders
 the eligibility table, fit card, clash warning and approval card from tool results.
 
 ## Key decisions
@@ -164,12 +165,12 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 45 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 48 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
-- MCP server: tools listed, add/list, same-day and next-day clashes, `.ics` output, bad arguments.
+- MCP server: tools listed, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
 - API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.

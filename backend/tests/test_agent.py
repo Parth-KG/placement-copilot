@@ -89,6 +89,7 @@ async def test_reject_tells_the_model_and_writes_nothing(profile, tracker):
     action_id = (await collect(agent.run(state)))[-1]["action_id"]
     events = await collect(agent.decide(action_id, approved=False))
     assert not events[0]["ok"] and "rejected" in events[0]["result"]["error"]
+    assert events[0]["rejected"] is True  # the UI shows "Skipped by you", not an error
     assert events[-1]["type"] == "done" and await tracked(tracker) == []
 
 
@@ -287,3 +288,36 @@ async def test_approved_add_saves_a_note_that_later_runs_retrieve(profile, track
     conflicts = next(e for e in events if e["type"] == "tool_result" and e["tool"] == "tracker_conflicts")
     assert conflicts["result"]["conflicts"] == [] and conflicts["result"]["already_tracked"]
     assert events[-1]["type"] == "done" and not any(e["type"] == "note" for e in events)
+
+
+async def test_deadline_does_not_clash_with_another_test(profile, tracker):
+    """A registration deadline is a form to fill in, not an event, so it cannot clash with a test."""
+    from app.agent import NoArgs, _conflicts
+    from app.models import NoticeDetails
+    await tracker.call("tracker_add", {"company": "Other Co", "role": "SDE", "test_dates": ["2026-12-12"]})
+    agent = Agent(FakeClient(), tracker)
+    state = agent.start("Acme is hiring...", profile)
+    state.notice = NoticeDetails.model_validate_json(NOTICE_JSON)  # deadline 12 Dec, test 14 Dec
+    assert (await _conflicts(agent, state, NoArgs()))["conflicts"] == []
+    state.notice.test_dates = [state.notice.test_dates[0].replace(day=13)]  # a test the next day does clash
+    assert len((await _conflicts(agent, state, NoArgs()))["conflicts"]) == 1
+
+
+async def test_empty_research_is_said_plainly(profile, tracker, monkeypatch):
+    from app.agent import ResearchArgs, _research
+    from app.models import NoticeDetails, ResearchResult
+
+    async def nothing(company, focus=None):
+        return ResearchResult(query=company, hits=[])
+    monkeypatch.setattr(agent_module, "research_company", nothing)
+    agent = Agent(FakeClient(), tracker)
+    state = agent.start("Acme is hiring...", profile)
+    state.notice = NoticeDetails.model_validate_json(NOTICE_JSON)
+    result = await _research(agent, state, ResearchArgs())
+    assert result["hits"] == [] and "Do not mention web research" in result["note"]
+
+
+def test_summary_is_tidied():
+    from app.agent import tidy_summary
+    assert tidy_summary("Eligibility: Yes \u2013 you meet it. CTC 4.5\u20136.0 LPA. Register by 13 Dec 2026 23:59.") == \
+        "Eligibility: Yes, you meet it. CTC 4.5 to 6.0 LPA. Register by 13 Dec 2026."

@@ -35,7 +35,8 @@ async def score_fit(client: ChatClient, notice: NoticeDetails, profile: Profile,
         "student_dealbreakers": profile.dealbreakers,
         "eligibility": eligibility.model_dump(mode="json") if eligibility else "not checked",
         "student_notes": knowledge if knowledge else "none found",
-        "research": research.model_dump(mode="json") if research else "not done",
+        "research": (research.model_dump(mode="json") if research and research.hits
+                     else "searched, but no web results named this company" if research else "not done"),
     }
     return await structured_call(
         client,
