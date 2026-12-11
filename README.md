@@ -271,15 +271,14 @@ onsite work mode invented twice.
 
 ## How AI tools were used
 
-_To write in my own words before submitting:_ how I used an AI coding assistant (code generation
-and review), which parts it wrote, which parts I wrote or changed, and at least one AI-written
-bug I found and fixed. Candidates from this build:
+I built this with an AI coding assistant, and I want to be straight about who did what. The idea was mine: I was already trying to make something like this for my own placement season. So were most of the features (the markdown knowledge base, the notes box, keeping the real notices private, and the rule that I get the final say on what goes in my tracker). The assistant wrote most of the code and almost all of the unit tests. It also proposed a lot of the technical design, like the custom agent loop, eligibility as plain Python instead of a prompt, and the approval gate living on the server. I picked between the options it gave me, pushed back when something felt wrong, and made sure I can explain every part.
 
-1. The tracker worked in tests but lost its database setting in production: the MCP SDK passes
-   only a safe default environment to a stdio subprocess, so `DATABASE_URL` never reached it.
-   Fixed by passing it explicitly in `connect_tracker()`.
-2. An in-memory SQLite URL (`sqlite://`) gave "no such table": the MCP server runs each tool
-   in a worker thread, and every thread got its own empty in-memory database. Tests now use a temp file.
-3. The async tests crashed with "Attempted to exit cancel scope in a different task" because
-   pytest-asyncio set up and tore down the MCP client fixture in different tasks. Switched to anyio's pytest plugin.
-4. Code written against the old SDK used `FastMCP`, which `mcp` 2.x renamed to `MCPServer`.
+My checking was mostly hands-on. After each change I ran the live app myself, and I ran the extraction eval on 10 real notices from my college. Both caught bugs the unit tests missed. The fit score is a judgement call, so I haven't formally evaluated it; eligibility is the part that has to be right, and that is plain code that matched my answer key in 29 of 30 eval runs.
+
+The bug I remember best showed up on a live run. "Search my notes" failed with `Error executing tool notes_list` while every test was green. Why? The tests use SQLite, but production runs on Neon, and Neon closes connections that sit idle. The database pool was holding on to a dead one, so the first query after a quiet few minutes failed. The fix checks each connection before using it (`pool_pre_ping`), swaps out old ones (`pool_recycle`), and if the database still fails, notes search falls back to the markdown files instead of killing the whole step. The eval caught another one: the extractor read "Eligible Courses: B.Tech & BCA" as a list of branches and told an IT student they weren't eligible. That is fixed in the eligibility code now, not the prompt, so it can't come back.
+
+I didn't take every suggestion, either way round. Resume upload was my idea and I dropped it for now: most resumes don't even have Class X and XII marks or backlogs, a wrong mark means a wrong verdict, and resumes carry phone numbers and addresses I don't want going to a model. When the assistant pointed out that one shared demo tracker would let visitors see each other's rows, it offered a README note or a tracker per browser. I went with the harder one. I also changed how decisions work. Originally the agent decided whether a badly scored role could be tracked at all; now it only advises.
+
+That was my call.
+
+Next time I'd test against the real database from the first day, build the eval at the start rather than the end, and keep an eye on API usage (the eval alone burned through the free tier's daily limit). After that, a login, so the tracker follows me between my laptop and my phone.
