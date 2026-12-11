@@ -166,6 +166,51 @@ async def test_agent_that_stops_early_is_reminded_once(profile, tracker, monkeyp
     assert await tracked(tracker) == []  # still gated
 
 
+async def test_skipped_research_is_asked_for_and_score_redone(profile, tracker, monkeypatch):
+    """Seen live (#30): a Red flags run skipped research_company and scored without it."""
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    client = FakeClient(
+        agent_replies=[
+            reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
+                              tool_call("search_knowledge", call_id="b4"),
+                              tool_call("tracker_conflicts", call_id="b3")]),
+            reply(tool_calls=[tool_call("score_fit", call_id="c")]),
+            reply("Low fit, not adding."),  # stops without research (score 40 also skips tracker_add here)
+            reply(tool_calls=[tool_call("research_company", call_id="d1"),
+                              tool_call("score_fit", call_id="d2")]),
+            reply("Low fit, research done."),
+        ],
+        structured_replies=[NOTICE_JSON, FIT_JSON, FIT_JSON],
+    )
+    agent = Agent(client, tracker)
+    state = agent.start("Acme is hiring...", profile)
+    events = await collect(agent.run(state))
+
+    note = next(e for e in events if e["type"] == "note")
+    assert note["message"] == "Reminded the agent to call research_company before finishing"
+    reminder = next(m for m in state.messages if m["role"] == "user" and "Before you finish" in m["content"])
+    assert "score_fit again" in reminder["content"]
+
+
+async def test_each_missing_tool_is_reminded_about_once(profile, tracker):
+    """An early reminder must not use up the later one (for example the reminder after an approved add)."""
+    client = FakeClient(
+        agent_replies=[
+            reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+            reply("Done."),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1")]),
+            reply("Done again."),
+        ],
+        structured_replies=[NOTICE_JSON],
+    )
+    agent = Agent(client, tracker)
+    state = agent.start("Acme is hiring...", profile)
+    events = await collect(agent.run(state))
+    assert sum(e["type"] == "note" for e in events) == 1  # everything was already asked for once
+    assert events[-1] == {"type": "done", "status": "done", "summary": "Done again."}
+
+
 async def test_reminder_is_sent_only_once(profile, tracker):
     client = FakeClient(
         agent_replies=[
@@ -190,6 +235,7 @@ async def test_reminder_is_asked_for_after_an_approved_add(profile, tracker, mon
             reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
             reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
                               tool_call("search_knowledge", call_id="b4"),
+                              tool_call("research_company", call_id="b2"),
                               tool_call("tracker_conflicts", call_id="b3")]),
             reply(tool_calls=[tool_call("score_fit", call_id="c")]),
             reply(tool_calls=[tool_call("tracker_add", {"role": "SDE at Acme"}, call_id="d")]),
@@ -226,6 +272,7 @@ async def test_approved_add_saves_a_note_that_later_runs_retrieve(profile, track
             reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
             reply(tool_calls=[tool_call("check_eligibility", call_id="b1"),
                               tool_call("search_knowledge", {"query": "fit"}, call_id="b4"),
+                              tool_call("research_company", call_id="b2"),
                               tool_call("tracker_conflicts", call_id="b3")]),
             reply(tool_calls=[tool_call("score_fit", call_id="c")]),
             reply("Already in your tracker."),

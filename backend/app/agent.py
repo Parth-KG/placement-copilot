@@ -88,7 +88,7 @@ class RunState:
     research: ResearchResult | None = None
     fit: FitScore | None = None
     used_tools: set[str] = field(default_factory=set)  # run or proposed (approved or not)
-    nudged: bool = False
+    reminded: set[str] = field(default_factory=set)  # tools the completion check already asked for
     added: bool = False  # tracker_add was approved and ran
     already_tracked: bool = False  # the tracker already has this company
     knowledge: list[dict] | None = None
@@ -304,13 +304,17 @@ class Agent:
             msg = response.choices[0].message
             tool_calls = msg.tool_calls or []
 
-            if not tool_calls and not state.nudged and (missing := self._missing_steps(state)):
-                # Completion check: the model tried to stop before the plan was done. Remind it once.
-                state.nudged = True
+            missing = [t for t in self._missing_steps(state) if t not in state.reminded]
+            if not tool_calls and missing:
+                # Completion check: the model tried to stop before the plan was done.
+                # Each tool is asked for at most once, so a stubborn model cannot loop forever.
+                state.reminded.update(missing)
+                text = f"Before you finish: you have not called {', '.join(missing)}. Call it now. "
+                if "research_company" in missing and "score_fit" in state.used_tools:
+                    text += "Then call score_fit again so the score uses the research. "
                 state.messages.append({"role": "assistant", "content": msg.content or ""})
                 state.messages.append({"role": "user", "content":
-                    f"Before you finish: you have not called {', '.join(missing)}. Call it now. "
-                    "Tools that need approval are fine: the app asks the student."})
+                    text + "Tools that need approval are fine: the app asks the student."})
                 yield {"type": "note", "message": f"Reminded the agent to call {', '.join(missing)} before finishing"}
                 continue
 
@@ -346,8 +350,8 @@ class Agent:
         """Plan steps the model skipped. Checked in code, so a lazy model cannot end the run early."""
         if state.notice is None:
             return []  # extraction failed: nothing else can run
-        missing = [t for t in ("check_eligibility", "search_knowledge", "tracker_conflicts", "score_fit")
-                   if t not in state.used_tools]
+        required = ("check_eligibility", "search_knowledge", "research_company", "tracker_conflicts", "score_fit")
+        missing = [t for t in required if t not in state.used_tools]
         if (not missing and not state.already_tracked and state.eligibility and state.eligibility.eligible and state.fit
                 and state.fit.score > -30 and "tracker_add" not in state.used_tools):
             missing.append("tracker_add")

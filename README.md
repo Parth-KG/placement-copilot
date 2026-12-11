@@ -32,7 +32,7 @@ week of 2 to 9 Dec I had nine of them.
 
 The model decides which tool to call and when. Steps marked 2 run together in one step.
 If the model tries to finish before the plan is done (seen live: it skipped the clash check and
-asked "shall I add this?" in text), a completion check in code reminds it once which steps are missing.
+asked "shall I add this?" in text), a completion check in code reminds it which steps are missing (at most once per step). If it skipped the web research, it is also asked to score again.
 A full run is 6 to 8 of the 10 allowed steps.
 
 ## Architecture
@@ -162,7 +162,7 @@ npm install && npm run dev      # http://localhost:3000
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 40 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 42 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -171,7 +171,7 @@ npm install && npm run dev      # http://localhost:3000
 - API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
 - Structured output: strict schema rules, retry once, give up after two.
 - Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, duplicates are refused, web hits about other companies are dropped.
-- Completion check: an agent that stops early is reminded once, including the reminder after an approved add.
+- Completion check: an agent that stops early is reminded once per missing step, including skipped research (then a new score) and the reminder after an approved add.
 
 **Extraction golden set:** _to add: field accuracy on real notices from my week (CTC, deadline, bond, cut-offs)._
 
