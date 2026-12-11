@@ -1,32 +1,29 @@
-import { CalendarPlus, ShieldCheck } from "lucide-react";
 import type { View } from "@/lib/view";
+import { Button, formatDate } from "./ui";
 
-export function ApprovalCard({ pending, busy, onDecide }: {
-  pending: NonNullable<View["pending"]>; busy: boolean; onDecide: (approved: boolean) => void;
+// The sign-off slip. Deliberately still: no moving border, just a dashed edge and plain words.
+export function ApprovalCard({ pending, busy, onDecide, onStop }: {
+  pending: NonNullable<View["pending"]>; busy: boolean; onDecide: (approved: boolean) => void; onStop: () => void;
 }) {
   const isReminder = pending.tool === "reminder_create";
+  const company = pending.company ?? "this company";
+  const due = pending.args.due_at ?? pending.args.registration_deadline;
+  const deadline = typeof due === "string" ? formatDate(due) : null;
   return (
-    <section className="rise rounded-2xl border border-amber-400/40 bg-amber-400/[0.07] p-5 shadow-[0_0_40px_-10px] shadow-amber-400/30">
-      <p className="mb-1 flex items-center gap-2 text-xs font-semibold tracking-wide text-amber-300 uppercase">
-        <ShieldCheck className="h-4 w-4" />Your approval is needed
-      </p>
-      <p className="mb-4 text-lg font-medium">
+    <section className="rise rounded-[3px] border-2 border-dashed border-ink bg-paper p-5" aria-live="assertive">
+      <p className="font-mono text-[11px] font-medium tracking-[0.14em] text-stamp-amber uppercase">Needs your sign-off</p>
+      <p className="mt-2 font-serif text-xl leading-snug font-semibold">
         {isReminder
-          ? <>Create a reminder for the <b>{pending.company}</b> registration deadline?</>
-          : <>Add <b>{roleOnly(String(pending.args.role), pending.company)}</b> at <b>{pending.company}</b> to your tracker?</>}
+          ? <>Create a reminder for the {company} registration deadline{deadline ? <>, {deadline}</> : null}?</>
+          : <>Add {roleOnly(String(pending.args.role ?? "this role"), pending.company)} at {company} to your tracker?</>}
       </p>
-      <p className="mb-4 text-xs text-zinc-400">
-        The agent has paused. Nothing is written until you choose; the server only runs this exact action, once.
+      <p className="mt-2 text-sm text-muted">
+        The agent has paused. Nothing is written until you choose, and the server runs only this exact action, once.
       </p>
-      <div className="flex gap-3">
-        <button disabled={busy} onClick={() => onDecide(true)}
-          className="flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-zinc-900 hover:bg-amber-300 disabled:opacity-50">
-          {isReminder && <CalendarPlus className="h-4 w-4" />}Approve
-        </button>
-        <button disabled={busy} onClick={() => onDecide(false)}
-          className="rounded-xl border border-line px-4 py-2 text-sm hover:bg-white/5 disabled:opacity-50">
-          Reject
-        </button>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button variant="solid" disabled={busy} onClick={() => onDecide(true)}>Approve</Button>
+        <Button variant="outline" disabled={busy} onClick={() => onDecide(false)}>Reject</Button>
+        <Button variant="quiet" disabled={busy} onClick={onStop} className="ml-auto px-0">Stop the run</Button>
       </div>
     </section>
   );

@@ -1,10 +1,10 @@
-import { AlertTriangle, BookOpen, Building2, CalendarClock, Check, ExternalLink, Gauge, Globe, ListChecks, Minus, X } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import type { Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research } from "@/lib/types";
-import { Card, Pill, formatDate } from "./ui";
+import { Card, formatDate } from "./ui";
 
 export function NoticeCard({ notice }: { notice: Notice }) {
   const ctc = notice.ctc_lpa_min == null ? "Not stated"
-    : notice.ctc_lpa_min === notice.ctc_lpa_max ? `${notice.ctc_lpa_min} LPA` : `${notice.ctc_lpa_min} to ${notice.ctc_lpa_max} LPA`;
+    : notice.ctc_lpa_min === notice.ctc_lpa_max || notice.ctc_lpa_max == null ? `${notice.ctc_lpa_min} LPA` : `${notice.ctc_lpa_min} to ${notice.ctc_lpa_max} LPA`;
   const facts: [string, string][] = [
     ["Role", notice.roles.join(", ") || "Not stated"],
     ["CTC", ctc],
@@ -13,95 +13,99 @@ export function NoticeCard({ notice }: { notice: Notice }) {
     ["Location", [notice.locations.join(", "), notice.work_mode].filter(Boolean).join(" · ") || "Not stated"],
     ["Register by", formatDate(notice.registration_deadline)],
     ["Test dates", notice.test_dates.map((d) => formatDate(d)).join(", ") || "Not stated"],
+    ["Rounds", notice.rounds.join(", ") || "Not stated"],
   ];
   return (
-    <Card title={notice.company} icon={<Building2 className="h-4 w-4 text-violet-300" />}>
+    <Card title="What the notice says">
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
         {facts.map(([k, val]) => (
           <div key={k}>
-            <dt className="text-xs text-zinc-500">{k}</dt>
-            <dd className={`text-sm ${k === "Bond" && notice.bond_months ? "text-rose-300" : ""}`}>{val}</dd>
+            <dt className="font-mono text-[11px] text-faint">{k}</dt>
+            <dd className={`text-sm ${k === "Bond" && notice.bond_months ? "font-medium text-stamp-red" : ""}`}>{val}</dd>
           </div>
         ))}
       </dl>
-      {notice.bond_text && <p className="mt-4 rounded-lg bg-rose-500/10 p-3 text-xs text-rose-200">&ldquo;{notice.bond_text}&rdquo;</p>}
+      {notice.bond_text && (
+        <blockquote className="mt-4 border-l-2 border-stamp-red pl-3 font-mono text-xs leading-relaxed text-stamp-red">
+          &ldquo;{notice.bond_text}&rdquo;
+        </blockquote>
+      )}
     </Card>
   );
 }
 
+const RULE_MARK = {
+  pass: { sign: "✓", word: "Pass", cls: "text-stamp-green" },
+  fail: { sign: "✕", word: "Fail", cls: "text-stamp-red" },
+  not_stated: { sign: "?", word: "Not stated", cls: "text-faint" },
+};
+
 export function EligibilityCard({ result }: { result: Eligibility }) {
   return (
-    <Card title="Eligibility" icon={<ListChecks className="h-4 w-4 text-violet-300" />}>
-      <div className="mb-4 flex items-center gap-3">
-        {result.eligible ? <Pill tone="green">Eligible</Pill> : <Pill tone="red">Not eligible</Pill>}
-        <span className="text-xs text-zinc-500">Checked by fixed rules in code, not by the AI</span>
-      </div>
+    <Card title="Eligibility rules">
+      <p className="mb-3 text-xs text-faint">Checked by fixed rules in code, not by the AI.</p>
       <table className="w-full text-sm">
         <tbody>
-          {result.rules.map((r) => (
-            <tr key={r.rule} className="border-t border-line">
-              <td className="py-2 pr-3">
-                {r.status === "pass" ? <Check className="h-4 w-4 text-emerald-400" />
-                  : r.status === "fail" ? <X className="h-4 w-4 text-rose-400" /> : <Minus className="h-4 w-4 text-zinc-500" />}
-              </td>
-              <td className="py-2 pr-3 font-medium whitespace-nowrap">{r.rule}</td>
-              <td className="py-2 text-zinc-400">{r.reason}</td>
-            </tr>
-          ))}
+          {result.rules.map((r, i) => {
+            const m = RULE_MARK[r.status] ?? RULE_MARK.not_stated;
+            return (
+              <tr key={`${i}-${r.rule}`} className="border-t border-dashed border-rule align-top">
+                <td className={`w-6 py-2 font-mono font-medium ${m.cls}`}><span aria-hidden="true">{m.sign}</span><span className="sr-only">{m.word}</span></td>
+                <td className="py-2 pr-3 font-medium whitespace-nowrap">{r.rule}</td>
+                <td className="py-2 text-ink-soft">{r.reason}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      {result.notes.map((n) => <p key={n} className="mt-3 text-xs text-zinc-500">{n}</p>)}
+      {result.notes.map((n, i) => <p key={`${i}-${n}`} className="mt-3 text-xs text-faint">{n}</p>)}
     </Card>
   );
 }
 
 export function FitCard({ fit }: { fit: Fit }) {
-  const pct = (fit.score + 100) / 2; // -100..100 -> 0..100
-  const tone = fit.score >= 40 ? "text-emerald-300" : fit.score >= 0 ? "text-amber-300" : "text-rose-300";
   return (
-    <Card title="Fit score" icon={<Gauge className="h-4 w-4 text-violet-300" />}>
-      <div className="flex items-end gap-2">
-        <span className={`text-5xl font-semibold tabular-nums ${tone}`}>{fit.score > 0 ? `+${fit.score}` : fit.score}</span>
-        <span className="mb-2 text-sm text-zinc-500">out of ±100</span>
-      </div>
-      <div className="relative mt-3 mb-5 h-2 rounded-full bg-gradient-to-r from-rose-500/60 via-amber-400/60 to-emerald-400/60">
-        <div className="absolute -top-1 h-4 w-1.5 rounded bg-white shadow transition-all duration-700" style={{ left: `calc(${pct}% - 3px)` }} />
-      </div>
-      <p className="mb-4 text-sm text-zinc-300">{fit.summary}</p>
+    <Card title="Fit breakdown">
       <div className="grid gap-4 sm:grid-cols-2">
-        <List title="Met" items={fit.must_haves_met} tone="text-emerald-300" />
-        <List title="Missed" items={fit.must_haves_missed} tone="text-zinc-300" />
+        <List title="Met" items={fit.must_haves_met} sign="✓" tone="text-stamp-green" />
+        <List title="Missed" items={fit.must_haves_missed} sign="○" tone="text-faint" />
       </div>
       {fit.red_flags.length > 0 && (
-        <div className="mt-4 rounded-xl bg-rose-500/10 p-3">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-rose-300"><AlertTriangle className="h-3.5 w-3.5" />Red flags</p>
-          <ul className="space-y-1 text-sm text-rose-100">{fit.red_flags.map((f) => <li key={f}>• {f}</li>)}</ul>
+        <div className="mt-4 border-t border-dashed border-rule pt-3">
+          <p className="mb-1.5 font-mono text-[11px] text-stamp-red">Red flags</p>
+          <List items={fit.red_flags} sign="✕" tone="text-stamp-red" />
         </div>
       )}
     </Card>
   );
 }
 
-function List({ title, items, tone }: { title: string; items: string[]; tone: string }) {
+function List({ title, items, sign, tone }: { title?: string; items: string[]; sign: string; tone: string }) {
   return (
     <div>
-      <p className="mb-1 text-xs text-zinc-500">{title}</p>
-      {items.length === 0 ? <p className="text-sm text-zinc-600">None</p>
-        : <ul className={`space-y-1 text-sm ${tone}`}>{items.map((i) => <li key={i}>• {i}</li>)}</ul>}
+      {title && <p className="mb-1.5 font-mono text-[11px] text-faint">{title}</p>}
+      {items.length === 0 ? <p className="text-sm text-faint">None</p> : (
+        <ul className="space-y-1 text-sm">
+          {items.map((t, i) => (
+            <li key={`${i}-${t}`} className="flex gap-2"><span aria-hidden="true" className={tone}>{sign}</span><span className="text-ink-soft">{t}</span></li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
 export function ResearchCard({ research }: { research: Research }) {
   return (
-    <Card title="Web research" icon={<Globe className="h-4 w-4 text-violet-300" />}>
+    <Card title="Web research">
+      {research.hits.length === 0 && <p className="text-sm text-ink-soft">No web results found for this company</p>}
       <ul className="space-y-3">
-        {research.hits.map((h) => (
-          <li key={h.url}>
-            <a href={h.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-sm font-medium text-violet-300 hover:underline">
-              {h.title || h.url}<ExternalLink className="h-3 w-3" />
+        {research.hits.map((h, i) => (
+          <li key={`${i}-${h.url}`}>
+            <a href={h.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium underline decoration-rule underline-offset-4 hover:decoration-ink">
+              {h.title || h.url}<ExternalLink className="h-3 w-3 text-faint" />
             </a>
-            <p className="line-clamp-2 text-xs text-zinc-400">{h.snippet}</p>
+            <p className="line-clamp-2 text-xs text-muted">{h.snippet}</p>
           </li>
         ))}
       </ul>
@@ -109,17 +113,21 @@ export function ResearchCard({ research }: { research: Research }) {
   );
 }
 
-export function KnowledgeCard({ hits }: { hits: KnowledgeHit[] }) {
+// Sample notes shipped for the demo start with "Demo note:". They are not the student's own notes, so hide them.
+const isDemoNote = (h: KnowledgeHit) => h.text.trimStart().startsWith("Demo note:");
+
+export function KnowledgeCard({ hits: allHits }: { hits: KnowledgeHit[] }) {
+  const hits = allHits.filter((h) => !isDemoNote(h));
   return (
-    <Card title="From your notes" icon={<BookOpen className="h-4 w-4 text-violet-300" />}>
-      {hits.length === 0 ? <p className="text-sm text-zinc-400">Nothing in your notes about this company yet.</p> : (
+    <Card title="From your notes">
+      {hits.length === 0 ? <p className="text-sm text-ink-soft">Nothing in your notes about this company yet.</p> : (
         <ul className="space-y-3">
           {hits.map((h, i) => (
-            <li key={i}>
-              <p className="flex items-center gap-2 text-sm font-medium text-zinc-100">
-                {h.heading}<span className="font-mono text-[11px] text-violet-300">{h.source}</span>
+            <li key={`${i}-${h.source}-${h.heading}`}>
+              <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+                {h.heading}<span className="font-mono text-[11px] font-normal text-faint">{h.source}</span>
               </p>
-              <p className="line-clamp-3 text-xs whitespace-pre-line text-zinc-400">{h.text}</p>
+              <p className="line-clamp-3 text-xs whitespace-pre-line text-muted">{h.text}</p>
             </li>
           ))}
         </ul>
@@ -130,16 +138,16 @@ export function KnowledgeCard({ hits }: { hits: KnowledgeHit[] }) {
 
 export function ConflictsCard({ conflicts, alreadyTracked = [] }: { conflicts: Conflict[]; alreadyTracked?: string[] }) {
   return (
-    <Card title="Date clashes" icon={<CalendarClock className="h-4 w-4 text-violet-300" />}>
+    <Card title="Date clashes">
       {alreadyTracked.length > 0 && (
-        <p className="mb-2 text-sm text-amber-300">Already in your tracker: {alreadyTracked.join(", ")}</p>
+        <p className="mb-2 text-sm text-stamp-amber">Already in your tracker: {alreadyTracked.join(", ")}</p>
       )}
-      {conflicts.length === 0 ? <p className="text-sm text-emerald-300">No clashes with anything in your tracker.</p> : (
+      {conflicts.length === 0 ? <p className="text-sm text-stamp-green">No clashes with anything in your tracker.</p> : (
         <ul className="space-y-2 text-sm">
           {conflicts.map((c, i) => (
-            <li key={i} className="flex items-center gap-2">
-              <Pill tone="amber">{c.kind}</Pill>
-              <span>{formatDate(c.date)} clashes with <b>{c.clashes_with}</b> on {formatDate(c.clash_date)}</span>
+            <li key={i} className="flex flex-wrap items-baseline gap-2">
+              <span className="rounded-[3px] border border-stamp-amber px-1.5 font-mono text-[11px] text-stamp-amber uppercase">{c.kind}</span>
+              <span>{formatDate(c.date)} clashes with <b className="font-medium">{c.clashes_with}</b> on {formatDate(c.clash_date)}</span>
             </li>
           ))}
         </ul>

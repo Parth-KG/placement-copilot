@@ -3,12 +3,11 @@
 
 import type { AgentEvent, Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research } from "./types";
 
-export type TimelineItem = {
-  callId: string;
-  tool: string;
-  status: "running" | "ok" | "error" | "waiting";
-  error?: string;
-};
+export type StepStatus = "running" | "ok" | "error" | "waiting" | "skipped" | "stopped";
+
+export type TimelineItem =
+  | { kind: "tool"; callId: string; tool: string; status: StepStatus; error?: string }
+  | { kind: "note"; id: string; message: string };
 
 export type View = {
   runId: string | null;
@@ -23,6 +22,8 @@ export type View = {
   alreadyTracked: string[];
   knowledge: KnowledgeHit[] | null;
   added: boolean;
+  reminderSet: boolean;
+  skipped: string[];
   ics: string | null;
   pending: Extract<AgentEvent, { type: "approval_required" }> | null;
   warning: string[] | null;
@@ -31,38 +32,47 @@ export type View = {
   finished: "done" | "cancelled" | "error" | null;
 };
 
+type ToolItem = Extract<TimelineItem, { kind: "tool" }>;
+
 export function deriveView(events: AgentEvent[]): View {
   const v: View = {
     runId: null, steps: 0, maxSteps: 10, timeline: [], notice: null, eligibility: null, fit: null,
-    research: null, conflicts: null, alreadyTracked: [], knowledge: null, added: false, ics: null, pending: null, warning: null,
-    summary: null, error: null, finished: null,
+    research: null, conflicts: null, alreadyTracked: [], knowledge: null, added: false, reminderSet: false,
+    skipped: [], ics: null, pending: null, warning: null, summary: null, error: null, finished: null,
   };
-  const byCall = new Map<string, TimelineItem>();
+  const byCall = new Map<string, ToolItem>();
 
   for (const e of events) {
     switch (e.type) {
       case "run_started": v.runId = e.run_id; break;
       case "warning": v.warning = e.phrases; break;
+      case "note": v.timeline.push({ kind: "note", id: `note-${v.timeline.length}`, message: e.message }); break;
       case "step": v.steps = e.step; v.maxSteps = e.max_steps; break;
       case "tool_call": {
-        const item: TimelineItem = { callId: e.call_id, tool: e.tool, status: "running" };
+        const item: ToolItem = { kind: "tool", callId: e.call_id, tool: e.tool, status: "running" };
         byCall.set(e.call_id, item);
         v.timeline.push(item);
         break;
       }
       case "approval_required": {
-        const item = byCall.get(lastCallFor(v.timeline, e.tool));
+        const item = lastCallFor(v.timeline, e.tool);
         if (item) item.status = "waiting";
         v.pending = e;
         break;
       }
       case "tool_result": {
         const item = byCall.get(e.call_id);
+        if (v.pending?.tool === e.tool) v.pending = null;
+        if (e.rejected) {
+          // The student said no. That is a decision, not a failure: grey, no error text.
+          if (item) { item.status = "skipped"; item.error = undefined; }
+          v.skipped.push(e.tool);
+          break;
+        }
         if (item) {
           item.status = e.ok ? "ok" : "error";
-          item.error = e.ok ? undefined : String(e.result.error ?? "failed");
+          item.error = e.ok ? undefined : String(e.result?.error ?? "failed");
         }
-        if (v.pending?.tool === e.tool) v.pending = null;
         if (!e.ok) break;
         const r = e.result as never;
         if (e.tool === "extract_notice") v.notice = r;
@@ -76,19 +86,27 @@ export function deriveView(events: AgentEvent[]): View {
         }
         if (e.tool === "search_knowledge") v.knowledge = (e.result as { results: KnowledgeHit[] }).results;
         if (e.tool === "tracker_add") v.added = true;
-        if (e.tool === "reminder_create") v.ics = (e.result as { ics: string }).ics;
+        if (e.tool === "reminder_create") { v.reminderSet = true; v.ics = (e.result as { ics?: string }).ics ?? null; }
         break;
       }
-      case "done": v.finished = e.status; v.summary = e.summary ?? null; v.pending = null; break;
-      case "error": v.finished = "error"; v.error = e.message; break;
+      case "done": v.finished = e.status; v.summary = e.summary ?? null; v.pending = null; endOpenSteps(v.timeline); break;
+      case "error": v.finished = "error"; v.error = e.message; v.pending = null; endOpenSteps(v.timeline); break;
     }
   }
   return v;
 }
 
-function lastCallFor(timeline: TimelineItem[], tool: string): string {
-  for (let i = timeline.length - 1; i >= 0; i--) if (timeline[i].tool === tool) return timeline[i].callId;
-  return "";
+// When a run ends (Stop, an error), steps still in flight will never get a result: stop their spinners.
+function endOpenSteps(timeline: TimelineItem[]) {
+  for (const item of timeline) if (item.kind === "tool" && (item.status === "running" || item.status === "waiting")) item.status = "stopped";
+}
+
+function lastCallFor(timeline: TimelineItem[], tool: string): ToolItem | undefined {
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    const item = timeline[i];
+    if (item.kind === "tool" && item.tool === tool) return item;
+  }
+  return undefined;
 }
 
 export const TOOL_LABELS: Record<string, string> = {

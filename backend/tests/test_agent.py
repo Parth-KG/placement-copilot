@@ -323,6 +323,7 @@ def test_summary_is_tidied():
         "Eligibility: Yes, you meet it. CTC 4.5 to 6.0 LPA. Register by 13 Dec 2026."
     assert tidy_summary("deadline: 13 Dec 2026 (registration closes at 23:59).") == \
         "deadline: 13 Dec 2026 (registration closes)."
+    assert tidy_summary("ctc: 9 to 9 LPA, range 1 to 10") == "ctc: 9 LPA, range 1 to 10"
 
 
 async def test_notes_search_survives_a_database_error(profile, tracker):

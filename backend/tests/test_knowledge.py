@@ -20,3 +20,13 @@ def test_no_match_returns_nothing():
 def test_research_drops_pages_about_other_companies():
     assert mentions("Quillfern Labs", "Working at Quillfern Labs: reviews")
     assert not mentions("Quillfern Labs", "QuillBot salary reviews on Glassdoor")
+
+
+def test_research_drops_a_different_firm_with_the_same_name():
+    """Seen live on the Prompt injection sample: three other "Velmora" firms were shown as research."""
+    assert not mentions("Velmora Systems", "Velmora Consulting Llp - 2026 Company Profile")
+    assert not mentions("Velmora Systems", "VELMORA EXPORTS PRIVATE LIMITED - 2026 Company Profile")
+    assert not mentions("Velmora Systems", "VELMORA PROPERTIES (OPC) PRIVATE LIMITED")
+    assert mentions("Velmora Systems", "Velmora Systems Pvt Ltd: data analytics consultancy")
+    assert mentions("Crazibrain Solutions Pvt. Ltd.", "Crazibrain is hiring freshers in Noida")  # short name still ok
+    assert mentions("Nebula9.ai", "Nebula9.ai is an enterprise AI company")

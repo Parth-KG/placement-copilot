@@ -178,7 +178,7 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 58 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 59 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -245,7 +245,7 @@ onsite work mode invented twice.
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
 - No login: the profile form is saved in the browser and sent with each run (the demo profile is the default).
 - The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
-- Research filtering keeps pages that name the company, so a different firm with the same name (for example "Velmora Group" for "Velmora Systems") can still slip through. Notes in the knowledge base are the fix for companies that matter.
+- Research filtering keeps pages that name the company and drops ones where the name is followed by another firm's word ("Velmora Consulting", "Velmora Exports" for "Velmora Systems"). A page that only says "Velmora" can still be about someone else. Notes in the knowledge base are the fix for companies that matter.
 - The sample notices use fictional companies; their knowledge files are marked as demo notes.
 - CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
 - The schema has no field for rules like "graduation completed", age limits or excluded branches, so the eligibility check cannot apply them (the ICICI notice in the eval needs graduates only; the app says eligible).

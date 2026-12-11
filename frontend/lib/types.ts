@@ -6,7 +6,11 @@ export type AgentEvent =
   | { type: "note"; message: string }
   | { type: "step"; step: number; max_steps: number }
   | { type: "tool_call"; tool: string; args: string; call_id: string }
-  | { type: "tool_result"; tool: string; ok: boolean; result: Record<string, unknown>; call_id: string }
+  | {
+      type: "tool_result"; tool: string; ok: boolean; result: Record<string, unknown>; call_id: string;
+      // Set when the student pressed Reject. ok is false too, but this is a choice, not a failure.
+      rejected?: boolean;
+    }
   | { type: "approval_required"; action_id: string; tool: string; args: Record<string, unknown>; company: string | null }
   | { type: "done"; status: "done" | "cancelled"; summary?: string }
   | { type: "error"; message: string };
@@ -37,7 +41,7 @@ export type Fit = {
   summary: string;
 };
 
-export type Research = { query: string; hits: { title: string; url: string; snippet: string }[] };
+export type Research = { query: string; hits: { title: string; url: string; snippet: string }[]; note?: string };
 export type KnowledgeHit = { source: string; heading: string; text: string; score: number };
 export type Conflict = { date: string; clashes_with: string; clash_date: string; kind: string };
 
@@ -48,4 +52,23 @@ export type Application = {
   registration_deadline: string | null;
   test_dates: string[];
   status: string;
+};
+
+// The student, as the backend's Profile model (backend/app/models.py). Marks and branch only.
+export type Profile = {
+  name: string;
+  branch: string;
+  batch: number;
+  x_percent: number;
+  xii_percent: number;
+  ug_cgpa: number;
+  active_backlogs: number;
+  preferences: string[];
+  dealbreakers: string[];
+};
+
+// GET /knowledge: the note files (editable in this browser) and the notes the agent saved (read-only).
+export type Knowledge = {
+  files: { path: string; markdown: string }[];
+  saved_notes: { company: string; markdown: string }[];
 };

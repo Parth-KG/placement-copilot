@@ -32,9 +32,25 @@ GENERIC = {"labs", "lab", "systems", "technologies", "technology", "tech", "solu
            "india", "pvt", "private", "ltd", "limited", "inc", "llp", "group", "realty", "consulting", "global"}
 
 
+# Words that make a different company out of the same name: "Velmora Consulting" is not "Velmora Systems".
+# Legal words (pvt, ltd...) and "india" are left out on purpose: "Velmora Pvt Ltd" could still be ours.
+OTHER_FIRM = (GENERIC - {"pvt", "private", "ltd", "limited", "inc", "llp", "india"}) | {
+    "exports", "properties", "industries", "enterprises", "ventures", "infotech", "foods", "traders", "pharma",
+    "motors", "finance", "capital", "holdings", "media", "retail", "healthcare", "infra", "associates",
+    "international", "overseas", "corporation", "corp", "constructions", "agency"}
+
+
 def mentions(company: str, text: str) -> bool:
     """Keep a web hit only if it names the company. Drops pages about a different firm,
-    which search engines return when the exact name has few results."""
-    words = [w for w in re.findall(r"[a-z0-9]+", company.lower()) if w not in GENERIC] or company.lower().split()
-    text = text.lower()
-    return all(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
+    which search engines return when the exact name has few results.
+    Seen live: for "Velmora Systems" the search returned "Velmora Consulting LLP", "VELMORA EXPORTS"
+    and "VELMORA PROPERTIES". A hit is kept only if at least one mention of the name is not followed
+    by another firm's word."""
+    name = re.findall(r"[a-z0-9]+", company.lower())
+    words = [w for w in name if w not in GENERIC] or name
+    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    if not all(w in tokens for w in words):
+        return False
+    first = words[0]
+    nexts = [tokens[i + 1] if i + 1 < len(tokens) else "" for i, t in enumerate(tokens) if t == first]
+    return any(n not in OTHER_FIRM or n in name for n in nexts)
