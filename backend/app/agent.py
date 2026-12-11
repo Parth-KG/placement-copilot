@@ -102,6 +102,8 @@ class RunState:
     added: bool = False  # tracker_add was approved and ran
     already_tracked: bool = False  # the tracker already has this company
     knowledge: list[dict] | None = None
+    note_edits: dict[str, str] = field(default_factory=dict)  # the visitor's edited note files, this run only
+    owner: str = "public"  # the visitor's browser id: whose tracker this run reads and writes
 
 
 # ---------- Tools ----------
@@ -128,6 +130,12 @@ class TrackerAddArgs(BaseModel):
 
 class ToolError(Exception):
     """An error the model should see and can react to (not a crash)."""
+
+
+async def _tracker(agent: "Agent", state: RunState, tool: str, args: dict) -> dict:
+    """Every tracker call goes through here. The owner comes from the run, never from the model,
+    so a run can only read and write its own visitor's tracker."""
+    return await agent.tracker.call(tool, {**args, "owner": state.owner})
 
 
 def _need_notice(state: RunState) -> NoticeDetails:
@@ -159,10 +167,10 @@ async def _research(agent: "Agent", state: RunState, args: ResearchArgs) -> dict
 
 async def _knowledge(agent: "Agent", state: RunState, args: KnowledgeArgs) -> dict:
     notice = _need_notice(state)
-    chunks = load_files()
+    chunks = load_files(overrides=state.note_edits)
     warning = None
     try:
-        saved = (await agent.tracker.call("notes_list", {})).get("notes", [])
+        saved = (await _tracker(agent, state, "notes_list", {})).get("notes", [])
     except Exception as err:  # the markdown files still work without the database
         saved, warning = [], f"Saved notes could not be loaded ({type(err).__name__}); searched the note files only."
     for n in saved:
@@ -191,13 +199,13 @@ async def _conflicts(agent: "Agent", state: RunState, _: NoArgs) -> dict:
     notice = _need_notice(state)
     # Only tests and drives can clash. A registration deadline is a form to fill in, so it is not sent.
     dates = [d.isoformat() for d in notice.test_dates]
-    result = await agent.tracker.call("tracker_conflicts", {"dates": dates, "company": notice.company})
+    result = await _tracker(agent, state, "tracker_conflicts", {"dates": dates, "company": notice.company})
     state.already_tracked = bool(result.get("already_tracked"))
     return result
 
 
 async def _tracker_list(agent: "Agent", state: RunState, _: NoArgs) -> dict:
-    return await agent.tracker.call("tracker_list", {})
+    return await _tracker(agent, state, "tracker_list", {})
 
 
 def _role_only(role: str, company: str) -> str:
@@ -207,7 +215,7 @@ def _role_only(role: str, company: str) -> str:
 
 async def _tracker_add(agent: "Agent", state: RunState, args: TrackerAddArgs) -> dict:
     notice = _need_notice(state)
-    result = await agent.tracker.call("tracker_add", {
+    result = await _tracker(agent, state, "tracker_add", {
         "company": notice.company, "role": _role_only(args.role, notice.company), "notes": args.notes,
         "registration_deadline": notice.registration_deadline.isoformat() if notice.registration_deadline else None,
         "test_dates": [d.isoformat() for d in notice.test_dates],
@@ -216,7 +224,7 @@ async def _tracker_add(agent: "Agent", state: RunState, args: TrackerAddArgs) ->
     # Memory: write what we learned as a markdown note, so the next notice from this company starts with facts.
     # Built in code from server state, covered by the same approval as the add.
     try:
-        await agent.tracker.call("note_save", {"company": notice.company,
+        await _tracker(agent, state, "note_save", {"company": notice.company,
                                                "markdown": company_note(notice, state.eligibility, state.fit)})
         result["note_saved"] = True
     except Exception:  # the add worked; a missing note should not fail it
@@ -228,7 +236,7 @@ async def _reminder(agent: "Agent", state: RunState, _: NoArgs) -> dict:
     notice = _need_notice(state)
     if notice.registration_deadline is None:
         raise ToolError("The notice has no registration deadline, so there is nothing to remind about.")
-    return await agent.tracker.call("reminder_create", {
+    return await _tracker(agent, state, "reminder_create", {
         "title": f"Register for {notice.company}", "due_at": notice.registration_deadline.isoformat(),
     })
 
@@ -279,8 +287,9 @@ class Agent:
         self.runs: dict[str, RunState] = {}
         self.pending: dict[str, PendingAction] = {}
 
-    def start(self, notice_text: str, profile: Profile) -> RunState:
-        state = RunState(notice_text=notice_text, profile=profile)
+    def start(self, notice_text: str, profile: Profile, note_edits: dict[str, str] | None = None,
+              owner: str = "public") -> RunState:
+        state = RunState(notice_text=notice_text, profile=profile, note_edits=note_edits or {}, owner=owner)
         state.messages = [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": "I pasted a new placement notice. Process it."},

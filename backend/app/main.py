@@ -5,9 +5,11 @@ POST /runs/{id}/stop       stop a run (the Stop button)
 POST /actions/{id}         approve or reject a pending action, stream the rest of the run
 GET  /tracker              list the tracker
 GET  /profile              the demo profile (the form's starting values)
+GET  /knowledge            the note files, and the notes the agent saved (read-only)
 """
 import json
 import os
+import re
 import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator
@@ -22,6 +24,7 @@ from pydantic import BaseModel
 load_dotenv()
 
 from .agent import Agent  # noqa: E402
+from .knowledge import read_files  # noqa: E402
 from .models import Profile  # noqa: E402
 from .llm import get_client  # noqa: E402
 from .mcp_tracker import connect_tracker  # noqa: E402
@@ -29,6 +32,7 @@ from .observability import flush  # noqa: E402
 from .profile import DEMO_PROFILE  # noqa: E402
 
 MAX_NOTICE_CHARS = int(os.getenv("MAX_NOTICE_CHARS", "12000"))
+MAX_NOTE_CHARS = 20000  # per edited note file
 RUNS_PER_HOUR = int(os.getenv("RUNS_PER_HOUR", "20"))
 
 
@@ -71,6 +75,28 @@ def check_rate_limit(ip: str) -> None:
     window.append(now)
 
 
+# ---------- Whose tracker: the browser id ----------
+# No login. The browser makes a random id once (crypto.randomUUID) and sends it as X-Browser-Id on every
+# request, so each visitor gets their own tracker. It is a hard-to-guess key, not a password: anyone who
+# has it sees that tracker. Requests without it share the "public" tracker (older UIs, curl).
+
+def browser_id(request: Request) -> str:
+    value = request.headers.get("x-browser-id")
+    if not value:
+        return "public"
+    if not re.fullmatch(r"[A-Za-z0-9-]{16,64}", value):
+        raise HTTPException(422, "Bad X-Browser-Id header.")
+    return value
+
+
+def own_run(agent: Agent, run_id: str, request: Request):
+    """A run, but only for the browser that started it. Anyone else gets a 404, as if it did not exist."""
+    state = agent.runs.get(run_id)
+    if state is None or state.owner != browser_id(request):
+        raise HTTPException(404, "No such run.")
+    return state
+
+
 # ---------- SSE helper ----------
 
 def sse(events: AsyncIterator[dict], agent: Agent, run_id: str) -> StreamingResponse:
@@ -94,6 +120,8 @@ class RunRequest(BaseModel):
     # The student's own profile from the form. Optional: without it the demo profile is used.
     # Pydantic checks every limit (CGPA 0 to 10, percentages 0 to 100...), so a bad value is a 422, not a wrong verdict.
     profile: Profile | None = None
+    # Note files the visitor edited in the notes box: {"companies/acme.md": "# Acme ..."}. This run only.
+    note_edits: dict[str, str] | None = None
 
 
 class Decision(BaseModel):
@@ -123,17 +151,23 @@ async def start_run(body: RunRequest, request: Request):
         raise HTTPException(422, "Paste a notice first.")
     if len(text) > MAX_NOTICE_CHARS:
         raise HTTPException(413, f"Notice is too long ({len(text)} characters, limit {MAX_NOTICE_CHARS}).")
+    owner = browser_id(request)
+    edits = body.note_edits or {}
+    known = read_files()
+    if unknown := sorted(set(edits) - set(known)):  # only existing files: no new paths, no "../"
+        raise HTTPException(422, f"Unknown note file: {', '.join(unknown)}")
+    if too_long := [p for p, t in edits.items() if len(t) > MAX_NOTE_CHARS]:
+        raise HTTPException(413, f"Note too long (limit {MAX_NOTE_CHARS} characters): {', '.join(too_long)}")
     check_rate_limit(request.client.host if request.client else "unknown")
     agent: Agent = request.app.state.agent
-    state = agent.start(text, body.profile or DEMO_PROFILE)
+    state = agent.start(text, body.profile or DEMO_PROFILE, edits, owner)
     return sse(agent.run(state), agent, state.id)
 
 
 @app.post("/runs/{run_id}/stop")
 async def stop_run(run_id: str, request: Request):
     agent: Agent = request.app.state.agent
-    if run_id not in agent.runs:
-        raise HTTPException(404, "No such run.")
+    own_run(agent, run_id, request)
     agent.cancel(run_id)
     return {"stopped": True}
 
@@ -144,9 +178,22 @@ async def decide(action_id: str, body: Decision, request: Request):
     action = agent.pending.get(action_id)
     if action is None:  # checked before streaming so the browser gets a real 404
         raise HTTPException(404, "No such pending action (already decided, or never existed).")
+    own_run(agent, action.run_id, request)  # another browser cannot approve your action
     return sse(agent.decide(action_id, body.approved), agent, action.run_id)
+
+
+@app.get("/knowledge")
+async def knowledge(request: Request):
+    """What the notes box shows: every note file (editable in the browser), and the notes the agent
+    wrote after approved adds (read-only: they live in the database and belong to the tracker)."""
+    files = [{"path": p, "markdown": t} for p, t in read_files().items()]
+    try:
+        saved = (await request.app.state.agent.tracker.call("notes_list", {"owner": browser_id(request)})).get("notes", [])
+    except Exception:
+        saved = []
+    return {"files": files, "saved_notes": [{"company": n["company"], "markdown": n["markdown"]} for n in saved]}
 
 
 @app.get("/tracker")
 async def tracker(request: Request):
-    return await request.app.state.agent.tracker.call("tracker_list", {})
+    return await request.app.state.agent.tracker.call("tracker_list", {"owner": browser_id(request)})

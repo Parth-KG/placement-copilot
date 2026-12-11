@@ -37,3 +37,33 @@ async def test_duplicate_add_is_refused(tracker):
     await tracker.call("tracker_add", {"company": "Acme", "role": "SDE"})
     with pytest.raises(TrackerToolError, match="Already tracked"):
         await tracker.call("tracker_add", {"company": "acme ", "role": "sde"})
+
+
+async def test_each_owner_has_their_own_tracker(tracker):
+    """Visitors of the public app must not see each other's rows, clashes, duplicates or notes."""
+    await tracker.call("tracker_add", {"company": "Acme", "role": "SDE", "test_dates": ["2026-12-14"], "owner": "browser-a"})
+    assert (await tracker.call("tracker_list", {"owner": "browser-b"}))["applications"] == []
+    assert (await tracker.call("tracker_conflicts", {"dates": ["2026-12-14"], "company": "Acme",
+                                                     "owner": "browser-b"})) == {"conflicts": [], "already_tracked": []}
+    await tracker.call("tracker_add", {"company": "Acme", "role": "SDE", "owner": "browser-b"})  # not a duplicate for B
+    await tracker.call("note_save", {"company": "Acme", "markdown": "# Acme", "owner": "browser-a"})
+    assert (await tracker.call("notes_list", {"owner": "browser-b"}))["notes"] == []
+    assert len((await tracker.call("notes_list", {"owner": "browser-a"}))["notes"]) == 1
+
+
+def test_old_tables_get_the_owner_column(tmp_path):
+    """Tables created before owners existed (the live Neon database) are migrated on startup."""
+    import sqlalchemy as sa
+
+    from app.tracker_server import build_server
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    engine = sa.create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE applications (id INTEGER PRIMARY KEY, company VARCHAR(200) NOT NULL, "
+                             "role VARCHAR(200) NOT NULL, registration_deadline DATETIME, test_dates JSON NOT NULL, "
+                             "status VARCHAR(50) NOT NULL, notes TEXT, created_at DATETIME NOT NULL)"))
+        conn.execute(sa.text("INSERT INTO applications VALUES (1, 'Old Co', 'SDE', NULL, '[]', 'interested', NULL, "
+                             "'2026-12-01 10:00:00')"))
+    build_server(url)
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT owner FROM applications")).scalar() == "public"

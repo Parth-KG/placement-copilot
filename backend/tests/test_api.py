@@ -70,3 +70,50 @@ async def test_bad_profile_is_refused_before_the_run(api):
         r = await api.post("/runs", json={"notice_text": "Acme is hiring", "profile": bad})
         assert r.status_code == 422, bad
     assert main._recent_runs == {} or all(len(v) == 0 for v in main._recent_runs.values())  # no run was counted
+
+
+async def test_knowledge_lists_the_note_files(api):
+    body = (await api.get("/knowledge")).json()
+    paths = [f["path"] for f in body["files"]]
+    assert "glossary.md" in paths and "companies/brakemont-realty.md" in paths
+    assert all(f["markdown"].startswith("#") for f in body["files"]) and body["saved_notes"] == []
+
+
+async def test_edited_note_is_used_for_that_run_only(api):
+    edits = {"glossary.md": "# Acme\n\nAcme pays salaries three months late."}
+    r = await api.post("/runs", json={"notice_text": "Acme is hiring", "note_edits": edits})
+    found = next(e for e in parse_sse(r.text) if e["type"] == "tool_result" and e["tool"] == "search_knowledge")
+    assert found["result"]["results"][0]["source"] == "glossary.md (your edit)"
+    # The file on the server is unchanged, so the next visitor does not see the edit.
+    files = {f["path"]: f["markdown"] for f in (await api.get("/knowledge")).json()["files"]}
+    assert "three months late" not in files["glossary.md"]
+
+
+async def test_bad_note_edits_are_refused(api):
+    assert (await api.post("/runs", json={"notice_text": "Acme", "note_edits": {"../.env": "x"}})).status_code == 422
+    assert (await api.post("/runs", json={"notice_text": "Acme", "note_edits": {"new.md": "x"}})).status_code == 422
+    big = {"glossary.md": "x" * 20001}
+    assert (await api.post("/runs", json={"notice_text": "Acme", "note_edits": big})).status_code == 413
+
+
+A = {"X-Browser-Id": "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"}
+B = {"X-Browser-Id": "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"}
+
+
+async def test_each_browser_gets_its_own_tracker(api):
+    r = await api.post("/runs", json={"notice_text": "Acme is hiring"}, headers=A)
+    action_id = parse_sse(r.text)[-1]["action_id"]
+    # Browser B cannot approve A's action, and does not see A's tracker.
+    assert (await api.post(f"/actions/{action_id}", json={"approved": True}, headers=B)).status_code == 404
+    r = await api.post(f"/actions/{action_id}", json={"approved": True}, headers=A)
+    assert parse_sse(r.text)[0]["ok"]
+    assert [a["company"] for a in (await api.get("/tracker", headers=A)).json()["applications"]] == ["Acme"]
+    assert (await api.get("/tracker", headers=B)).json()["applications"] == []
+    assert (await api.get("/tracker")).json()["applications"] == []  # no header: the shared "public" tracker
+    assert len((await api.get("/knowledge", headers=A)).json()["saved_notes"]) == 1  # the note saved after the add
+    assert (await api.get("/knowledge", headers=B)).json()["saved_notes"] == []
+
+
+async def test_bad_browser_id_is_refused(api):
+    for bad in ("short", "x" * 65, "../../etc", "a b c d e f g h i j"):
+        assert (await api.get("/tracker", headers={"X-Browser-Id": bad})).status_code == 422

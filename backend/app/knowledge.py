@@ -2,7 +2,9 @@
 
 Two sources, searched together:
 1. Curated files in backend/knowledge/ (placement policy, glossary, company notes).
-   They ship with the code and are read-only at runtime.
+   They ship with the code and are read-only on the server. A visitor can edit them in the
+   notes box: the edits stay in their browser and are sent with each run (`overrides`),
+   so one visitor's edits never change what anyone else's runs see.
 2. Notes the agent saved through the MCP tracker after the student approved an add.
    These live in the database, so they survive restarts on Render.
 
@@ -55,11 +57,19 @@ def split_markdown(markdown: str, source: str) -> list[Chunk]:
     return chunks
 
 
-def load_files(directory: Path = KNOWLEDGE_DIR) -> list[Chunk]:
+def read_files(directory: Path = KNOWLEDGE_DIR) -> dict[str, str]:
+    """Every note file as {relative path: markdown}, e.g. {"companies/acme.md": "# Acme ..."}."""
     if not directory.exists():
-        return []
-    return [c for p in sorted(directory.rglob("*.md"))
-            for c in split_markdown(p.read_text(encoding="utf-8"), str(p.relative_to(directory)))]
+        return {}
+    return {str(p.relative_to(directory)): p.read_text(encoding="utf-8") for p in sorted(directory.rglob("*.md"))}
+
+
+def load_files(directory: Path = KNOWLEDGE_DIR, overrides: dict[str, str] | None = None) -> list[Chunk]:
+    """Chunks of every note file. An override replaces that file's text for this run only,
+    and its source is marked "(your edit)" so the card and the scorer show where it came from."""
+    overrides = overrides or {}
+    return [c for path, text in read_files(directory).items()
+            for c in split_markdown(overrides.get(path, text), f"{path} (your edit)" if path in overrides else path)]
 
 
 def bm25(query: str, chunks: list[Chunk], k: int = 4, k1: float = 1.5, b: float = 0.75) -> list[tuple[Chunk, float]]:

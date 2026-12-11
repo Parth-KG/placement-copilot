@@ -108,6 +108,17 @@ be explained. Agent-written notes live in Postgres through the MCP server, becau
 is wiped on each deploy. Trade-off: BM25 misses synonyms ("stipend" vs "monthly pay"); with
 hundreds of notes I would add embeddings and keep BM25 as a hybrid.
 
+**No login, so everything is scoped to the visitor's browser.**
+The browser makes a random id once and sends it with every request (`X-Browser-Id`). Each id has its own
+tracker, reminders and saved notes: every tracker row has an `owner`, every MCP tool filters by it, and the
+agent adds the owner from the run, never from the model. An action can only be approved by the browser that
+started the run. The profile form and the notes box (raw markdown next to its preview) also live in the browser
+and are sent with each run; the server checks them (CGPA 0 to 10, only existing note files, size limits) and
+stores nothing, so one visitor never changes what another sees. An edited note is marked "(your edit)" wherever
+it is used. Trade-offs: the id is a hard-to-guess key, not a password (anyone who has it sees that tracker), and
+nothing follows you to another device. Tables made before owners existed get the column on startup
+(`add_owner_column`); anything bigger would need a real migration tool such as Alembic.
+
 **Strict structured outputs plus validation.**
 Groq's strict JSON schema mode needs every field required, `additionalProperties: false` and
 nullable types as `["x", "null"]`; `to_strict_schema()` rewrites Pydantic's schema to match.
@@ -122,7 +133,9 @@ Output is validated again with Pydantic; on failure the model gets the error and
 - `score_fit` never sees the raw notice, only extracted fields.
 - Tool errors go back to the model as structured errors; model failures end the run with a clear error.
 - 10-step limit, 30 s model timeout with 2 retries, notice length cap, 20 runs per IP per hour.
-- Public demo profile only (branch, batch, marks). No names, phones or emails.
+- The profile holds only branch, batch, marks and preferences; extra fields (a phone number, say) are refused.
+- Edited notes are the visitor's own input and only reach their own run. They are trusted like notes, so a
+  visitor could write instructions into one, but only to their own run, and every write still needs approval.
 
 ## Run locally
 
@@ -165,13 +178,13 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 51 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 58 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
-- MCP server: tools listed, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
-- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run.
+- MCP server: tools listed, each owner sees only their own rows, clashes, duplicates and notes, old tables get the owner column, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
+- API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
 - Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, note files are still searched if the database fails, duplicates are refused, web hits about other companies are dropped.
