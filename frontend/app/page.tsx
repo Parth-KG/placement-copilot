@@ -139,7 +139,7 @@ export default function Home() {
           {view.finished === "done" && view.summary && (
             <section className="rise rounded-2xl border border-violet/40 bg-violet/10 p-5">
               <p className="mb-2 text-xs font-semibold tracking-wide text-violet-300 uppercase">Agent summary</p>
-              <p className="text-sm leading-relaxed whitespace-pre-line">{view.summary}</p>
+              <p className="text-sm leading-relaxed whitespace-pre-line">{view.summary.replace(/\*\*/g, "")}</p>
               {view.ics && (
                 <a download="deadline.ics" href={`data:text/calendar;charset=utf-8,${encodeURIComponent(view.ics)}`}
                   className="mt-4 inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs hover:bg-white/5">

@@ -27,10 +27,14 @@ export function Pill({ tone, children }: { tone: "green" | "red" | "zinc" | "amb
 
 export function formatDate(iso: string | null): string {
   if (!iso) return "Not stated";
-  const d = new Date(iso);
-  const hasTime = iso.includes("T");
-  return d.toLocaleString("en-IN", {
-    day: "numeric", month: "short", year: "numeric",
-    ...(hasTime ? { hour: "numeric", minute: "2-digit" } : {}),
-  });
+  // Show the date and time as the notice wrote them. Ignore any timezone the
+  // model attached, so "13 Dec" never turns into "14 Dec, 5:29 am" in IST.
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/);
+  if (!m) return iso;
+  const [, y, mo, d, h, mi] = m;
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const date = `${Number(d)} ${months[Number(mo) - 1]} ${y}`;
+  if (!h || (h === "00" && mi === "00") || (h === "23" && mi === "59")) return date;
+  const hour = Number(h) % 12 || 12;
+  return `${date}, ${hour}:${mi} ${Number(h) < 12 ? "am" : "pm"}`;
 }

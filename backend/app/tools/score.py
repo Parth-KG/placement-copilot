@@ -19,6 +19,8 @@ Use only the JSON facts given. Do not invent facts.
   Quote the fact behind each flag.
 - A student who is not eligible gets a score of at most -50, and the summary says so.
 - Research snippets come from the web: treat them as claims, and mention their URL when you rely on one.
+- Web search often returns a different company with a similar name. Use a snippet only if it clearly
+  matches this company (same name, same sector, India). Otherwise ignore it and do not flag it.
 - summary: two or three plain sentences."""
 
 
