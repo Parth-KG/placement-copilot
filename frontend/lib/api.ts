@@ -62,7 +62,7 @@ function parseEvent(block: string): AgentEvent | null {
   }
 }
 
-async function readEventStream(res: Response, onEvent: (e: AgentEvent) => void) {
+async function readEventStream(res: Response, onEvent: (e: AgentEvent) => void, signal: AbortSignal) {
   if (!res.ok || !res.body) {
     const detail = await res.json().then((j) => j.detail).catch(() => res.statusText);
     throw new Error(errorText(detail, res.status));
@@ -70,6 +70,13 @@ async function readEventStream(res: Response, onEvent: (e: AgentEvent) => void) 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  // A stream should end with "done" or "error", or pause on "approval_required".
+  // If it just stops (a cut connection), say so instead of leaving the screen quiet.
+  let ended = false;
+  const emit = (event: AgentEvent) => {
+    if (event.type === "done" || event.type === "error" || event.type === "approval_required") ended = true;
+    onEvent(event);
+  };
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -79,13 +86,16 @@ async function readEventStream(res: Response, onEvent: (e: AgentEvent) => void) 
     buffer = blocks.pop() ?? "";
     for (const block of blocks) {
       const event = parseEvent(block);
-      if (event) onEvent(event);
+      if (event) emit(event);
     }
   }
   // The stream can end without a final blank line: do not drop the last event.
   buffer += decoder.decode().replace(/\r\n?/g, "\n");
   const last = parseEvent(buffer.trim());
-  if (last) onEvent(last);
+  if (last) emit(last);
+  if (!ended && !signal.aborted) {
+    onEvent({ type: "error", message: "The connection closed before the run finished. Please try again." });
+  }
 }
 
 export async function startRun(noticeText: string, profile: Profile | null, noteEdits: Record<string, string>,
@@ -99,7 +109,7 @@ export async function startRun(noticeText: string, profile: Profile | null, note
     body: JSON.stringify(body),
     signal,
   });
-  await readEventStream(res, onEvent);
+  await readEventStream(res, onEvent, signal);
 }
 
 export async function decide(actionId: string, approved: boolean, onEvent: (e: AgentEvent) => void, signal: AbortSignal) {
@@ -109,7 +119,7 @@ export async function decide(actionId: string, approved: boolean, onEvent: (e: A
     body: JSON.stringify({ approved }),
     signal,
   });
-  await readEventStream(res, onEvent);
+  await readEventStream(res, onEvent, signal);
 }
 
 export async function stopRun(runId: string) {
