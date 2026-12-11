@@ -8,3 +8,5 @@ node_modules/
 *.ics
 *.db
 .DS_Store
+.env*
+!.env.example
