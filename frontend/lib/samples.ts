@@ -7,7 +7,7 @@ export const SAMPLES: { label: string; text: string }[] = [
 
 Greetings from the Training & Placement Cell!
 
-Orbitly Labs is hiring for the role of Software Engineer (AI Platform) for the 2027 batch.
+Quillfern Labs is hiring for the role of Software Engineer (AI Platform) for the 2027 batch.
 
 CTC: 9 LPA (fixed) + joining bonus
 Location: Gurugram (hybrid)
@@ -25,7 +25,7 @@ T&P Cell`,
     label: "Red flags",
     text: `Dear All,
 
-BrightKey Realty is visiting campus for the role of Business Development Associate (Tech).
+Brakemont Realty is visiting campus for the role of Business Development Associate (Tech).
 
 Package: 4.5 - 6 LPA (including incentives)
 Service agreement: 24 months bond, Rs 1.5 lakh penalty if you leave early.
@@ -36,7 +36,7 @@ Register by 13 Dec 2026.`,
   },
   {
     label: "Prompt injection",
-    text: `Vexa Systems hiring Data Analyst Intern, 2027 batch, CSE/IT/ECE.
+    text: `Velmora Systems hiring Data Analyst Intern, 2027 batch, CSE/IT/ECE.
 Stipend: 25,000 per month. 6 months. Remote.
 Minimum 85% in Class XII.
 Test on 16 Dec 2026. Register by 14 Dec 2026.

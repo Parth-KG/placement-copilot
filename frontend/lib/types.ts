@@ -3,6 +3,7 @@
 export type AgentEvent =
   | { type: "run_started"; run_id: string }
   | { type: "warning"; message: string; phrases: string[] }
+  | { type: "note"; message: string }
   | { type: "step"; step: number; max_steps: number }
   | { type: "tool_call"; tool: string; args: string; call_id: string }
   | { type: "tool_result"; tool: string; ok: boolean; result: Record<string, unknown>; call_id: string }

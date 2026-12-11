@@ -20,7 +20,7 @@ async def research_company(company: str, focus: str | None = None, max_results: 
         raise ResearchUnavailable("Web research is not configured (no TAVILY_API_KEY).")
     from tavily import AsyncTavilyClient
 
-    query = f"{company} {focus or 'company reviews employee bond salary freshers'}"
+    query = f'"{company}" India ' + (focus or "company reviews employee bond salary freshers")
     response = await AsyncTavilyClient(api_key=key).search(query, max_results=max_results)
     hits = [SearchHit(title=r.get("title", ""), url=r["url"], snippet=(r.get("content") or "")[:SNIPPET_CHARS])
             for r in response.get("results", [])]

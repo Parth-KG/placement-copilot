@@ -35,11 +35,14 @@ MAX_STEPS = int(os.getenv("MAX_AGENT_STEPS", "8"))
 
 SYSTEM = """You are Placement Copilot, an agent that helps a final-year student handle a campus placement notice.
 The student pasted a notice. You cannot read it directly; use the tools.
+The student's profile (marks, branch, batch, backlogs, preferences) is already loaded on the server and the
+tools use it. Never ask the student for their details.
 Plan:
 1. extract_notice.
 2. Then, in ONE step, call check_eligibility, research_company and tracker_conflicts together.
 3. score_fit.
-4. If the student is eligible and the fit is not strongly negative, propose tracker_add (needs approval).
+4. If the student is eligible and the fit score is above -30, propose tracker_add (needs approval).
+   Do not ask the student in text: call the tool, and the app shows them Approve and Reject buttons.
 5. If that was approved and there is a registration deadline, propose reminder_create (needs approval).
 6. Finish with a short plain-English summary: eligible or not and why, CTC, bond, deadline, clashes, red flags.
    Write plain text with short lines. No markdown, no asterisks, no tables.
@@ -79,6 +82,8 @@ class RunState:
     eligibility: EligibilityResult | None = None
     research: ResearchResult | None = None
     fit: FitScore | None = None
+    used_tools: set[str] = field(default_factory=set)  # run or proposed (approved or not)
+    nudged: bool = False
 
 
 # ---------- Tools ----------
@@ -254,6 +259,16 @@ class Agent:
             msg = response.choices[0].message
             tool_calls = msg.tool_calls or []
 
+            if not tool_calls and not state.nudged and (missing := self._missing_steps(state)):
+                # Completion check: the model tried to stop before the plan was done. Remind it once.
+                state.nudged = True
+                state.messages.append({"role": "assistant", "content": msg.content or ""})
+                state.messages.append({"role": "user", "content":
+                    f"Before you finish: you have not called {', '.join(missing)}. Call it now. "
+                    "Tools that need approval are fine: the app asks the student."})
+                yield {"type": "note", "message": f"Reminded the agent to call {', '.join(missing)} before finishing"}
+                continue
+
             if not tool_calls:  # the model answered in text: the run is finished
                 state.messages.append({"role": "assistant", "content": msg.content or ""})
                 state.status = "done"
@@ -281,8 +296,20 @@ class Agent:
                 state.status = "waiting_approval"
                 return
 
+    @staticmethod
+    def _missing_steps(state: RunState) -> list[str]:
+        """Plan steps the model skipped. Checked in code, so a lazy model cannot end the run early."""
+        if state.notice is None:
+            return []  # extraction failed: nothing else can run
+        missing = [t for t in ("check_eligibility", "tracker_conflicts", "score_fit") if t not in state.used_tools]
+        if (not missing and state.eligibility and state.eligibility.eligible and state.fit
+                and state.fit.score > -30 and "tracker_add" not in state.used_tools):
+            missing.append("tracker_add")
+        return missing
+
     async def _handle_call(self, state: RunState, call) -> AsyncIterator[dict]:
         name = call.function.name
+        state.used_tools.add(name)
         yield {"type": "tool_call", "tool": name, "args": call.function.arguments, "call_id": call.id}
 
         tool = TOOLS.get(name)
