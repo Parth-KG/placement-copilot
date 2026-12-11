@@ -60,3 +60,14 @@ def test_batch_and_backlogs(profile):
     result = check_eligibility(make_notice(allowed_batches=[2026], max_active_backlogs=0), profile)
     assert status(result, "Batch") == RuleStatus.FAIL
     assert status(result, "Backlogs") == RuleStatus.PASS
+
+
+def test_course_names_are_not_branches(profile):
+    """Seen in the eval (Notice 10): "Eligible Courses: B.Tech & BCA" came back as allowed_branches,
+    and an IT student was told they were not eligible."""
+    result = check_eligibility(make_notice(allowed_branches=["B.Tech", "BCA"]), profile)
+    assert result.eligible
+    assert next(r for r in result.rules if r.rule == "Branch").status == RuleStatus.NOT_STATED
+    # A real branch list still applies when a course is mixed in.
+    result = check_eligibility(make_notice(allowed_branches=["B.Tech", "ECE"]), profile)
+    assert not result.eligible

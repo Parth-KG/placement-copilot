@@ -13,3 +13,6 @@ node_modules/
 
 # Private build log (not for the public repo)
 CONTEXT.md
+
+# Real placement notices (private, used only for the eval)
+eval/notices/

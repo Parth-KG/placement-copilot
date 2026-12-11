@@ -64,21 +64,46 @@ class StructuredOutputError(Exception):
     pass
 
 
+def schema_rejection(err: Exception) -> str | None:
+    """Groq checks strict JSON on its side. If the model breaks the schema (for example null where a list
+    must be), Groq answers 400 "json_validate_failed" instead of returning the output. That is the same
+    kind of mistake as a Pydantic error, so we retry it the same way. Returns the rejected output
+    ("" if Groq did not send it), or None for any other error, which is raised as normal."""
+    body = getattr(err, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else {}
+    error = error if isinstance(error, dict) else {}
+    if getattr(err, "status_code", None) == 400 and (
+            error.get("code") == "json_validate_failed" or "expected schema" in str(err)):
+        return error.get("failed_generation") or ""
+    return None
+
+
 async def structured_call(client: ChatClient, model_name: str, system: str, user: str,
                     output_model: type[T], max_attempts: int = 2) -> T:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     last_error = ""
     for _ in range(max_attempts):
-        response = await client.chat.completions.create(
-            model=model_name,
-            messages=messages,
-            temperature=0,
-            response_format={
-                "type": "json_schema",
-                "json_schema": {"name": output_model.__name__, "strict": True,
-                                "schema": to_strict_schema(output_model)},
-            },
-        )
+        try:
+            response = await client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                temperature=0,
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {"name": output_model.__name__, "strict": True,
+                                    "schema": to_strict_schema(output_model)},
+                },
+            )
+        except Exception as err:
+            rejected = schema_rejection(err)
+            if rejected is None:
+                raise  # network, auth, rate limit: not something a retry with feedback can fix
+            last_error = str(err)
+            messages += ([{"role": "assistant", "content": rejected}] if rejected else []) + [
+                {"role": "user", "content": f"That output was invalid:\n{last_error}\n"
+                                            "Return corrected JSON only. Empty lists are [], never null."},
+            ]
+            continue
         raw = response.choices[0].message.content or ""
         try:
             return output_model.model_validate(json.loads(raw))

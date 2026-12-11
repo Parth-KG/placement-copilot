@@ -1,8 +1,8 @@
 """Placement tracker as an MCP server.
 
 Why MCP: the tracker is a clean boundary. The agent talks to it through the
-same protocol any MCP client uses, so any desktop MCP client
-can use the exact same tracker with no extra code.
+same protocol any MCP client uses, so any desktop MCP client can use the
+exact same tracker with no extra code.
 
 Storage: SQLAlchemy Core, so the same code runs on SQLite locally and on
 Postgres (Neon) when DATABASE_URL is set.

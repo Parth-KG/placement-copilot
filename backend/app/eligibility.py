@@ -39,6 +39,11 @@ BRANCH_ALIASES = {
 # Words that mean "every branch is allowed".
 OPEN_TO_ALL = {"all", "all branches", "any", "any branch", "all streams"}
 
+# Degrees, not branches. Seen in the eval: "Eligible Courses: B.Tech & BCA" was extracted as the
+# branch list, which told an IT student they were not eligible. A course name says nothing about
+# the branch, so it is ignored here. ("me" is not listed: it is the alias for Mechanical.)
+COURSES = {"btech", "be", "mtech", "bca", "mca", "bsc", "msc", "bba", "mba", "bcom"}
+
 
 def normalise_branch(name: str) -> str:
     key = " ".join(name.lower().replace(".", "").split())
@@ -83,7 +88,7 @@ def check_eligibility(notice: NoticeDetails, profile: Profile) -> EligibilityRes
                          "Check the company's own conversion rule if you are close to the cut-off.")
 
     # Branch
-    allowed = {normalise_branch(b) for b in crit.allowed_branches}
+    allowed = {normalise_branch(b) for b in crit.allowed_branches} - COURSES
     if not allowed or allowed & OPEN_TO_ALL:
         rules.append(RuleResult(rule="Branch", status=RuleStatus.NOT_STATED, reason="No branch restriction stated"))
     elif normalise_branch(profile.branch) in allowed:

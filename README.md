@@ -141,6 +141,8 @@ npm install && npm run dev      # http://localhost:3000
 
 ### Use the tracker from any MCP client
 
+Most desktop MCP clients take a config like this:
+
 ```json
 {
   "mcpServers": {
@@ -162,18 +164,65 @@ npm install && npm run dev      # http://localhost:3000
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 42 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 45 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
 - MCP server: tools listed, add/list, same-day and next-day clashes, `.ics` output, bad arguments.
 - API: SSE format, 404 for unknown actions, empty and oversized notices, rate limit.
-- Structured output: strict schema rules, retry once, give up after two.
+- Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
+- Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
 - Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, duplicates are refused, web hits about other companies are dropped.
 - Completion check: an agent that stops early is reminded once per missing step, including skipped research (then a new score) and the reminder after an approved add.
 
-**Extraction golden set:** _to add: field accuracy on real notices from my week (CTC, deadline, bond, cut-offs)._
+### Extraction eval on real notices
+
+`eval/run_eval.py` runs the real extractor on 10 real placement notices from my college (2 to 9 Dec 2026),
+3 times each because the model is not deterministic, and compares 17 fields with an answer key:
+CTC, stipend, bond, deadline, test dates, every cut-off, branches, batches, company, work mode and links.
+It also checks whether the fixed eligibility rules reach the same verdict from the model's output as from the
+answer key, and counts invented values (the notice says nothing, the model filled something in).
+
+The notices are real college emails, so they stay out of the repo (`eval/notices/` is gitignored). The script
+and the scores are here. The 10 were picked to be different: a bond with a penalty, an "up to" CTC, a garbled
+table, a forwarded email thread, a deadline with a time, a deadline that only says "Today, EOD", a notice I am
+not eligible for, and so on. An AI chat drafted the answer key; I checked every answer against the notice.
+
+| | Run 1 (before fixes) | Run 2 | Run 3 (final) |
+|---|---|---|---|
+| All fields | 88% (449/510) | 94% (481/510) | **98% (502/510)** |
+| Money (CTC, stipend) | 93% | 93% | 100% |
+| Bond | 83% | 97% | 100% |
+| Dates | 87% | 97% | 100% |
+| Cut-offs and backlogs | 91% | 97% | 100% |
+| Branches and batches | 78% | 90% | 95% |
+| Eligibility verdict matches | 73% (22/30) | 87% (26/30) | **97% (29/30)** |
+| Invented values | 19 of 306 | 4 of 306 | 5 of 306 |
+| Failed extractions | 2 of 30 | 1 of 30 (rate limit) | 0 of 30 |
+
+Full reports: `eval/results_before_fixes.md`, `eval/results_run2.md`, `eval/results.md`.
+
+What the first run found, and how each was fixed:
+
+- **A wrong eligibility verdict.** "Eligible Courses: B.Tech & BCA" came back as the branch list, so an IT
+  student was told they were not eligible. Fixed in the eligibility code, not the prompt: course names are
+  ignored as branches. In run 3 the model still did this 2 times out of 3 on another notice, and the verdict
+  was right anyway.
+- **Extraction crashes.** The model wrote `null` where a list must be; Groq rejected it with a 400 error, which
+  skipped our retry. Now that rejection is retried with the error shown to the model.
+- **An invented deadline.** "Registration Deadline: Today, EOD" became the date the eval ran. A deadline with
+  no date now stays empty.
+- **A bond read too short.** "Internship period + 1 year" (6 to 8 month internship) was read as 12 months, which
+  would pass a "no bond over 12 months" rule. It is now 18.
+- Smaller rules: "preferred" is not a requirement, a joining date is not a batch, how the drive is held is not
+  the work mode. Two of these made run 2 worse elsewhere (probation pay and office-based work mode were lost),
+  which run 3 fixed.
+
+Be careful with these numbers: I changed the prompt three times using the same 10 notices, so run 3 is
+optimistic. A fair score needs fresh notices the prompt has never seen. Mistakes still left in run 3: an
+implied onsite role read as unknown (3 of 3), "2026 pass out preferred" read as a batch rule (1 of 3), and an
+onsite work mode invented twice.
 
 ## Known limitations
 
@@ -185,6 +234,8 @@ npm install && npm run dev      # http://localhost:3000
 - Research filtering keeps pages that name the company, so a different firm with the same name (for example "Velmora Group" for "Velmora Systems") can still slip through. Notes in the knowledge base are the fix for companies that matter.
 - The sample notices use fictional companies; their knowledge files are marked as demo notes.
 - CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
+- The schema has no field for rules like "graduation completed", age limits or excluded branches, so the eligibility check cannot apply them (the ICICI notice in the eval needs graduates only; the app says eligible).
+- None of the 10 eval notices has a CGPA cut-off; that path is covered by unit tests only.
 
 ## How AI tools were used
 

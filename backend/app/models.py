@@ -37,7 +37,8 @@ class NoticeDetails(Strict):
     roles: list[str]
     ctc_lpa_min: float | None = Field(description="Lowest CTC in lakh per annum, null if not stated")
     ctc_lpa_max: float | None = Field(description="Highest CTC in lakh per annum, null if not stated")
-    stipend_per_month: float | None = Field(description="Internship stipend in INR per month, null if not stated")
+    stipend_per_month: float | None = Field(
+        description="Monthly pay before the full CTC starts (internship stipend or probation pay), INR, null if not stated")
     bond_months: int | None = Field(description="Service bond length in months, null if no bond is stated")
     bond_text: str | None = Field(description="The exact bond wording from the notice, null if none")
     locations: list[str]

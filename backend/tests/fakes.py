@@ -24,5 +24,8 @@ class FakeClient:
     async def _create(self, **kwargs):
         self.calls.append(kwargs)
         if "response_format" in kwargs:
-            return reply(self.structured_replies.pop(0))
+            item = self.structured_replies.pop(0)
+            if isinstance(item, Exception):  # e.g. Groq rejecting output that breaks the schema
+                raise item
+            return reply(item)
         return self.agent_replies.pop(0)
