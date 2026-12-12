@@ -188,6 +188,8 @@ Most desktop MCP clients take a config like this:
 ## Tests and evals
 
 `cd backend && pytest -q`: 68 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd frontend && npm test`: 14 tests (vitest) for how the screen reads the event stream: events split across
+chunks, keep-alive lines, one bad event skipped, a stream cut before the end reported, a rejected action shown as skipped.
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -227,6 +229,8 @@ not eligible for, and so on. An AI chat drafted the answer key; I checked every 
 | Failed extractions | 2 of 30 | 1 of 30 (rate limit) | 0 of 30 |
 
 Full reports: `eval/results_before_fixes.md`, `eval/results_run2.md`, `eval/results.md`.
+After adding skill extraction (a new field), one more run per notice checked that nothing else broke: 98% of
+fields (167/170) and the same eligibility verdict in 10 of 10 (`eval/results_after_skills.md`).
 
 What the first run found, and how each was fixed:
 
@@ -252,6 +256,9 @@ onsite work mode invented twice.
 ## Known limitations
 
 - Text input only: scanned PDFs need OCR first.
+- Behind Render's proxy, the run limit sees the proxy's addresses rather than each visitor's, so it works as a
+  shared limit across visitors (set to 60 runs an hour). Reading the visitor's address from the header Render's
+  proxy adds is the fix.
 - Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits. On Groq's free plan each model allows 200,000 tokens a day, about 70 runs; when it runs out, the app stops the run and says so in plain words instead of retrying.
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
 - No login: the profile form is saved in the browser and sent with each run (the demo profile is the default).
@@ -276,14 +283,14 @@ onsite work mode invented twice.
 
 ## How AI tools were used
 
-I built this with an AI coding assistant, and I want to be straight about who did what. The idea was mine: I was already trying to make something like this for my own placement season. So were most of the features (the markdown knowledge base, the notes box, keeping the real notices private, and the rule that I get the final say on what goes in my tracker). The assistant wrote most of the code and almost all of the unit tests. It also proposed a lot of the technical design, like the custom agent loop, eligibility as plain Python instead of a prompt, and the approval gate living on the server. I picked between the options it gave me, pushed back when something felt wrong, and made sure I can explain every part.
+I built this with an AI coding assistant, and I want to be straight about who did what. The idea was mine: I was already trying to make something like this for my own placement season. So were most of the features (the markdown knowledge base, the notes box, matching my skills against what a notice asks for, keeping the real notices private, and the rule that I get the final say on what goes in my tracker). The assistant wrote most of the code and almost all of the unit tests. It also proposed a lot of the technical design, like the custom agent loop, eligibility as plain Python instead of a prompt, and the approval gate living on the server. I picked between the options it gave me, pushed back when something felt wrong, and made sure I can explain every part.
 
 My checking was mostly hands-on. After each change I ran the live app myself, and I ran the extraction eval on 10 real notices from my college. Both caught bugs the unit tests missed. The fit score is a judgement call, so I haven't formally evaluated it; eligibility is the part that has to be right, and that is plain code that matched my answer key in 29 of 30 eval runs.
 
 The bug I remember best showed up on a live run. "Search my notes" failed with `Error executing tool notes_list` while every test was green. Why? The tests use SQLite, but production runs on Neon, and Neon closes connections that sit idle. The database pool was holding on to a dead one, so the first query after a quiet few minutes failed. The fix checks each connection before using it (`pool_pre_ping`), swaps out old ones (`pool_recycle`), and if the database still fails, notes search falls back to the markdown files instead of killing the whole step. The eval caught another one: the extractor read "Eligible Courses: B.Tech & BCA" as a list of branches and told an IT student they weren't eligible. That is fixed in the eligibility code now, not the prompt, so it can't come back.
 
-I didn't take every suggestion, either way round. Resume upload was my idea and I dropped it for now: most resumes don't even have Class X and XII marks or backlogs, a wrong mark means a wrong verdict, and resumes carry phone numbers and addresses I don't want going to a model. When the assistant pointed out that one shared demo tracker would let visitors see each other's rows, it offered a README note or a tracker per browser. I went with the harder one. I also changed how decisions work. Originally the agent decided whether a badly scored role could be tracked at all; now it only advises.
+I didn't take every suggestion, either way round. Resume upload was my idea and I dropped it for now: most resumes don't even have Class X and XII marks or backlogs, a wrong mark means a wrong verdict, and resumes carry phone numbers and addresses I don't want going to a model. When the assistant pointed out that one shared demo tracker would let visitors see each other's rows, it offered a README note or a tracker per browser. I went with the harder one. I also changed how decisions work. Originally the agent decided whether a badly scored role could be tracked at all; now it only advises. Skill matching went the other way: I first parked it under future work to protect the video timeline, then asked how small a minimal version could be, and built that the same morning, with the matching done in code so it gives the same answer every time.
 
 That was my call.
 
-Next time I'd test against the real database from the first day, build the eval at the start rather than the end, and keep an eye on API usage (the eval alone burned through the free tier's daily limit). After that, a login, so the tracker follows me between my laptop and my phone.
+Next time I'd test against the real database from the first day, build the eval at the start rather than the end, and keep an eye on API usage on free tiers. After that, a login, so the tracker follows me between my laptop and my phone.
