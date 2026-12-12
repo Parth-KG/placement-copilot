@@ -16,7 +16,10 @@ export type AgentEvent =
   | { type: "error"; message: string };
 
 export type RuleResult = { rule: string; status: "pass" | "fail" | "not_stated"; reason: string };
-export type Eligibility = { eligible: boolean; rules: RuleResult[]; notes: string[] };
+// Skills the notice asks for, split into the ones the student has and does not have.
+// Computed in code by the backend. Information only: it never changes `eligible`.
+export type SkillMatch = { required: string[]; matched: string[]; missing: string[] };
+export type Eligibility = { eligible: boolean; rules: RuleResult[]; notes: string[]; skills?: SkillMatch };
 
 export type Notice = {
   company: string;
@@ -31,6 +34,7 @@ export type Notice = {
   registration_deadline: string | null;
   test_dates: string[];
   rounds: string[];
+  required_skills?: string[];
 };
 
 export type Fit = {
@@ -65,6 +69,7 @@ export type Profile = {
   active_backlogs: number;
   preferences: string[];
   dealbreakers: string[];
+  skills: string[];
 };
 
 // GET /knowledge: the note files (editable in this browser) and the notes the agent saved (read-only).

@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import type { Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research } from "@/lib/types";
+import type { Conflict, Eligibility, Fit, KnowledgeHit, Notice, Research, SkillMatch } from "@/lib/types";
 import { Card, formatDate } from "./ui";
 
 export function NoticeCard({ notice }: { notice: Notice }) {
@@ -14,6 +14,7 @@ export function NoticeCard({ notice }: { notice: Notice }) {
     ["Register by", formatDate(notice.registration_deadline)],
     ["Test dates", notice.test_dates.map((d) => formatDate(d)).join(", ") || "Not stated"],
     ["Rounds", notice.rounds.join(", ") || "Not stated"],
+    ["Skills asked", notice.required_skills?.join(", ") || "Not listed"],
   ];
   return (
     <Card title="What the notice says">
@@ -56,11 +57,25 @@ export function EligibilityCard({ result }: { result: Eligibility }) {
               </tr>
             );
           })}
+          {result.skills && (
+            <tr className="border-t border-dashed border-rule align-top">
+              <td className="w-6 py-2 font-mono font-medium text-faint"><span aria-hidden="true">·</span><span className="sr-only">For information</span></td>
+              <td className="py-2 pr-3 font-medium whitespace-nowrap">Skills</td>
+              <td className="py-2 text-ink-soft">{skillsText(result.skills)}</td>
+            </tr>
+          )}
         </tbody>
       </table>
       {result.notes.map((n, i) => <p key={`${i}-${n}`} className="mt-3 text-xs text-faint">{n}</p>)}
     </Card>
   );
+}
+
+// Plain words for the skill match. Information only, so no pass or fail mark.
+function skillsText({ required, matched, missing }: SkillMatch): string {
+  if (required.length === 0) return "The notice lists no skills.";
+  if (missing.length === 0) return required.length === 1 ? "You have the one it asks for." : `You have all ${required.length}.`;
+  return `You have ${matched.length} of ${required.length} it asks for. Missing: ${missing.join(", ")}.`;
 }
 
 export function FitCard({ fit }: { fit: Fit }) {

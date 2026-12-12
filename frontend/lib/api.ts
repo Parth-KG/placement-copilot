@@ -30,7 +30,7 @@ const headers = (json = false): HeadersInit =>
 
 const FIELD_LABELS: Record<string, string> = {
   name: "Name", branch: "Branch", batch: "Batch", x_percent: "Class X %", xii_percent: "Class XII %",
-  ug_cgpa: "CGPA", active_backlogs: "Active backlogs", preferences: "Preferences", dealbreakers: "Dealbreakers",
+  ug_cgpa: "CGPA", active_backlogs: "Active backlogs", preferences: "Preferences", dealbreakers: "Dealbreakers", skills: "Skills",
   notice_text: "Notice", note_edits: "Notes",
 };
 

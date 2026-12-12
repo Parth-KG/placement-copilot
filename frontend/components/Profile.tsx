@@ -20,6 +20,7 @@ const toDraft = (p: Profile): Draft => ({
   name: p.name, branch: p.branch, batch: String(p.batch), ug_cgpa: String(p.ug_cgpa), x_percent: String(p.x_percent),
   xii_percent: String(p.xii_percent), active_backlogs: String(p.active_backlogs),
   preferences: p.preferences.join("\n"), dealbreakers: p.dealbreakers.join("\n"),
+  skills: (p.skills ?? []).join("\n"),
 });
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -37,9 +38,10 @@ function validate(d: Draft): { profile?: Profile; errors: Record<string, string>
     else if (f.step === 1 && !Number.isInteger(v)) errors[f.key] = "Whole number";
     nums[f.key] = v;
   }
-  for (const key of ["preferences", "dealbreakers"] as const) {
+  for (const key of ["preferences", "dealbreakers", "skills"] as const) {
     const l = lines(d[key]);
-    if (l.length > 8) errors[key] = "8 lines at most";
+    const most = key === "skills" ? 30 : 8;
+    if (l.length > most) errors[key] = `${most} lines at most`;
     else if (l.some((x) => x.length > 120)) errors[key] = "Each line 120 characters at most";
   }
   if (Object.keys(errors).length) return { errors };
@@ -48,7 +50,7 @@ function validate(d: Draft): { profile?: Profile; errors: Record<string, string>
     profile: {
       name: d.name.trim() || "Student", branch: d.branch.trim(), batch: nums.batch, ug_cgpa: nums.ug_cgpa,
       x_percent: nums.x_percent, xii_percent: nums.xii_percent, active_backlogs: nums.active_backlogs,
-      preferences: lines(d.preferences), dealbreakers: lines(d.dealbreakers),
+      preferences: lines(d.preferences), dealbreakers: lines(d.dealbreakers), skills: lines(d.skills),
     },
   };
 }
@@ -86,6 +88,9 @@ export function ProfileCard({ profile, isDemo, disabled, onSave, onReset }: {
           <p className="mt-1 font-mono text-[12px] text-ink-soft">
             CGPA {profile.ug_cgpa} · X {profile.x_percent}% · XII {profile.xii_percent}% · {profile.active_backlogs} backlog{profile.active_backlogs === 1 ? "" : "s"}
           </p>
+          {(profile.skills ?? []).length > 0 && (
+            <p className="mt-2 text-xs text-muted"><span className="font-mono text-faint">Skills:</span> {(profile.skills ?? []).join(", ")}</p>
+          )}
           {profile.dealbreakers.length > 0 && (
             <p className="mt-2 text-xs text-muted"><span className="font-mono text-faint">Dealbreakers:</span> {profile.dealbreakers.join("; ")}</p>
           )}
@@ -105,6 +110,9 @@ export function ProfileCard({ profile, isDemo, disabled, onSave, onReset }: {
               </Field>
             ))}
           </div>
+          <Field label="Skills (one per line)" error={errors.skills}>
+            <textarea rows={4} value={draft.skills} onChange={(e) => set("skills", e.target.value)} className={`${INPUT} resize-y`} />
+          </Field>
           <Field label="What you want (one per line)" error={errors.preferences}>
             <textarea rows={3} value={draft.preferences} onChange={(e) => set("preferences", e.target.value)} className={`${INPUT} resize-y`} />
           </Field>
