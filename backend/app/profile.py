@@ -12,4 +12,5 @@ DEMO_PROFILE = Profile(
     preferences=["software or ML engineering role", "Delhi NCR or remote", "CTC of at least 6 LPA"],
     dealbreakers=["service bond longer than 12 months", "pure sales or business development role",
                   "unpaid training period"],
+    skills=["Python", "FastAPI", "SQL", "React", "TypeScript", "Machine learning", "Git"],
 )

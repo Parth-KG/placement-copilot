@@ -22,7 +22,7 @@ week of 2 to 9 Dec I had at least ten of them (the eval below uses ten).
 | Step | Tool | How |
 |---|---|---|
 | 1 | `extract_notice` | LLM (gpt-oss-20b) with Groq strict JSON schema into a Pydantic model. Missing fields stay null, never guessed. |
-| 2 | `check_eligibility` | **Plain Python rules**, not the LLM. Pass, fail or "not stated" per rule, with a reason. |
+| 2 | `check_eligibility` | **Plain Python rules**, not the LLM. Pass, fail or "not stated" per rule, with a reason. Also matches the skills the notice asks for against your profile, in code ("2 of 3, missing Django"); that part is information only and never changes eligibility. |
 | 2 | `search_knowledge` | BM25 search over my markdown notes (policy, glossary, red flags, past drives) and notes the agent saved earlier. |
 | 2 | `research_company` | Tavily web search; keeps only pages that name the company; returns snippets with URLs. |
 | 2 | `tracker_conflicts` | MCP tool: tests or drives on the same or the next day. |
@@ -187,7 +187,7 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 64 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 68 tests, offline (a scripted fake model; the real MCP server runs in-process).
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -197,6 +197,7 @@ Most desktop MCP clients take a config like this:
 - API: SSE format, keep-alive comments during long waits, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
+- Skills: matched in code with aliases and plurals ("REST APIs" and "rest api", "ML" and "Machine learning"), "Java" is not "JavaScript", a missing skill never changes eligibility, and the match reaches the scorer as a fact.
 - Knowledge base: chunking keeps the title, BM25 ranks the right section, an approved add saves a note that the next run retrieves, note files are still searched if the database fails, duplicates are refused, web hits about other companies are dropped.
 - Completion check: an agent that stops early is reminded once per missing step, including skipped research (then a new score) and the reminder after an approved add.
 
@@ -258,6 +259,8 @@ onsite work mode invented twice.
 - Research filtering keeps pages that name the company and drops ones where the name is followed by another firm's word ("Velmora Consulting", "Velmora Exports" for "Velmora Systems"). A page that only says "Velmora" can still be about someone else. Notes in the knowledge base are the fix for companies that matter.
 - The sample notices use fictional companies; their knowledge files are marked as demo notes.
 - CGPA to percentage uses x10; some companies use other formulas, so the UI says so.
+- Skill matching is a word match plus a short alias list (JS and JavaScript, ML and machine learning). It will miss
+  looser matches (Django experience implying Python), and the eval does not score skill extraction yet.
 - The schema has no field for rules like "graduation completed", age limits or excluded branches, so the eligibility check cannot apply them (the ICICI notice in the eval needs graduates only; the app says eligible).
 - None of the 10 eval notices has a CGPA cut-off; that path is covered by unit tests only.
 
@@ -267,6 +270,8 @@ onsite work mode invented twice.
   leave out Class X and XII marks and backlogs (the fields eligibility depends on), a wrong mark gives a wrong
   verdict, and a resume carries contact details that should not reach the model or the traces.
 - A fresh set of notices the prompt has never seen, for an unbiased extraction score.
+- Read skills from attachments (many notices only say "refer attachment"), and evaluate skill extraction the way
+  the other fields are evaluated.
 - Runs and approvals in Postgres instead of memory, so the API can run on more than one instance.
 
 ## How AI tools were used

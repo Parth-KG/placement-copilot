@@ -364,3 +364,23 @@ def test_tidy_handles_non_breaking_hyphens():
     assert tidy_summary("Bond \u2013 none mentioned.\nRed flags \u2014 none.") == "Bond: none mentioned.\nRed flags: none."
     assert tidy_summary("Fit is poor \u2013 the bond is long, and the role is sales.") == \
         "Fit is poor: the bond is long, and the role is sales."
+
+
+async def test_skills_flow_from_notice_to_scorer(profile, tracker):
+    """The notice asks for Python and Django; the demo student has Python only. The match is made in code,
+    shown with the eligibility result, and handed to the scorer as a fact."""
+    notice = make_notice(min_percent_throughout=60).model_copy(update={"required_skills": ["Python", "Django"]})
+    client = FakeClient(
+        agent_replies=[
+            reply(tool_calls=[tool_call("extract_notice", call_id="a")]),
+            reply(tool_calls=[tool_call("check_eligibility", call_id="b1"), tool_call("score_fit", call_id="c")]),
+        ],
+        structured_replies=[notice.model_dump_json(), FIT_JSON],
+    )
+    agent = Agent(client, tracker)
+    events = await collect(agent.run(agent.start("Acme is hiring...", profile)))
+    elig = next(e for e in events if e["type"] == "tool_result" and e["tool"] == "check_eligibility")
+    assert elig["result"]["skills"] == {"required": ["Python", "Django"], "matched": ["Python"], "missing": ["Django"]}
+    score_call = [c for c in client.calls if "response_format" in c][-1]  # the scorer's structured call
+    score_prompt = json.loads(score_call["messages"][-1]["content"])
+    assert score_prompt["skills_match"]["missing"] == ["Django"]

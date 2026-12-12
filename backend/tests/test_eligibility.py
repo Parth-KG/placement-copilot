@@ -71,3 +71,17 @@ def test_course_names_are_not_branches(profile):
     # A real branch list still applies when a course is mixed in.
     result = check_eligibility(make_notice(allowed_branches=["B.Tech", "ECE"]), profile)
     assert not result.eligible
+
+
+def test_skills_are_matched_in_code():
+    from app.skills import match_skills
+    m = match_skills(["Python programming", "REST APIs", "SQL", "Django", "ML"],
+                     ["Python", "FastAPI", "rest api", "MySQL", "Machine learning"])
+    assert m.matched == ["Python programming", "REST APIs", "SQL", "ML"] and m.missing == ["Django"]
+    assert match_skills(["Java"], ["JavaScript"]).missing == ["Java"]  # not a substring match
+    assert match_skills([], ["Python"]).required == []
+
+
+def test_missing_skills_never_change_eligibility(profile):
+    result = check_eligibility(make_notice(), profile.model_copy(update={"skills": []}))
+    assert result.eligible

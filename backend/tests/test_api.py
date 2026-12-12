@@ -169,3 +169,12 @@ async def test_slow_runs_get_keep_alive_comments(api, monkeypatch):
     text = "".join(c if isinstance(c, str) else c.decode() for c in chunks)
     assert ": keep-alive" in text
     assert [e["type"] for e in parse_sse(text)] == ["run_started", "done"]
+
+
+async def test_skills_match_comes_with_the_eligibility_result(api):
+    student = {**ECE_STUDENT, "branch": "IT", "skills": ["Python", "SQL"]}
+    r = await api.post("/runs", json={"notice_text": "Acme is hiring", "profile": student})
+    elig = next(e for e in parse_sse(r.text) if e["type"] == "tool_result" and e["tool"] == "check_eligibility")
+    assert elig["result"]["skills"] == {"required": [], "matched": [], "missing": []}  # the test notice lists none
+    too_many = {**student, "skills": [f"skill {i}" for i in range(31)]}
+    assert (await api.post("/runs", json={"notice_text": "Acme", "profile": too_many})).status_code == 422

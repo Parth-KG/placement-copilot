@@ -28,7 +28,8 @@ from .guardrails import find_injection_phrases
 from .knowledge import bm25, company_note, load_files, split_markdown
 from .llm import ChatClient
 from .observability import span
-from .models import EligibilityResult, FitScore, NoticeDetails, Profile, ResearchResult
+from .skills import match_skills
+from .models import EligibilityResult, FitScore, NoticeDetails, Profile, ResearchResult, SkillMatch
 from .tools.extract import extract_notice
 from .tools.research import ResearchUnavailable, research_company
 from .tools.score import score_fit
@@ -114,6 +115,7 @@ class RunState:
     added: bool = False  # tracker_add was approved and ran
     already_tracked: bool = False  # the tracker already has this company
     knowledge: list[dict] | None = None
+    skills: SkillMatch | None = None  # set with eligibility, used by the scorer
     note_edits: dict[str, str] = field(default_factory=dict)  # the visitor's edited note files, this run only
     owner: str = "public"  # the visitor's browser id: whose tracker this run reads and writes
 
@@ -162,8 +164,11 @@ async def _extract(agent: "Agent", state: RunState, _: NoArgs) -> dict:
 
 
 async def _eligibility(agent: "Agent", state: RunState, _: NoArgs) -> dict:
-    state.eligibility = check_eligibility(_need_notice(state), state.profile)
-    return state.eligibility.model_dump(mode="json")
+    notice = _need_notice(state)
+    state.eligibility = check_eligibility(notice, state.profile)
+    # Skills ride along with the fixed rules: matched in code, shown to the student, never a pass/fail rule.
+    state.skills = match_skills(notice.required_skills, state.profile.skills)
+    return state.eligibility.model_dump(mode="json") | {"skills": state.skills.model_dump(mode="json")}
 
 
 async def _research(agent: "Agent", state: RunState, args: ResearchArgs) -> dict:
@@ -196,7 +201,7 @@ async def _knowledge(agent: "Agent", state: RunState, args: KnowledgeArgs) -> di
 
 async def _score(agent: "Agent", state: RunState, _: NoArgs) -> dict:
     fit = await score_fit(agent.client, _need_notice(state), state.profile, state.eligibility, state.research,
-                          state.knowledge)
+                          state.knowledge, state.skills)
     # The fit card shows these strings on screen, so they get the same clean-up as the summary.
     state.fit = fit.model_copy(update={
         "summary": tidy_summary(fit.summary),

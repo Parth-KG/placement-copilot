@@ -27,7 +27,10 @@ Rules:
 - work_mode is how the job is done. How the selection drive is held ("Mode: Online") is not the work mode.
   A requirement to work from or join a named office means onsite.
 - stipend_per_month is any fixed monthly pay before the full CTC (internship stipend or probation pay), not incentives.
-- CGPA cut-offs go in min_ug_cgpa, percentage cut-offs in min_ug_percent."""
+- CGPA cut-offs go in min_ug_cgpa, percentage cut-offs in min_ug_percent.
+- required_skills: the skills, languages or tools the notice itself asks for, one per item, as written
+  (e.g. "Python", "SQL", "REST APIs"). Not soft wording like "good attitude". [] if the notice only says
+  "refer attachment" or lists none."""
 
 
 async def extract_notice(client: ChatClient, notice_text: str) -> NoticeDetails:

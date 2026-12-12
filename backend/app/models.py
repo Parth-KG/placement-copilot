@@ -49,6 +49,8 @@ class NoticeDetails(Strict):
     test_dates: list[date] = Field(description="Dates of tests or drives, ISO 8601")
     rounds: list[str]
     links: list[str]
+    required_skills: list[str] = Field(
+        default=[], description="Skills or tools the notice asks for, as written; [] if none are listed in the text")
 
 
 # ---------- The student ----------
@@ -69,6 +71,7 @@ class Profile(Strict):
     active_backlogs: int = Field(ge=0, le=50)
     preferences: list[ShortText] = Field(default=[], max_length=8)
     dealbreakers: list[ShortText] = Field(default=[], max_length=8)
+    skills: list[ShortText] = Field(default=[], max_length=30)
 
 
 # ---------- Eligibility (computed in plain Python, never by the LLM) ----------
@@ -83,6 +86,14 @@ class RuleResult(Strict):
     rule: str
     status: RuleStatus
     reason: str
+
+
+class SkillMatch(Strict):
+    """Skills the notice asks for, split into the ones the student has and the ones they do not.
+    Computed in code (app/skills.py). Information only: it never changes eligibility."""
+    required: list[str]
+    matched: list[str]
+    missing: list[str]
 
 
 class EligibilityResult(Strict):
