@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { startRun } from "./api";
+import { deleteNote, startRun, updateNote } from "./api";
 import type { AgentEvent } from "./types";
 
 // The stream reader: what happens with the odd streams a real network produces.
@@ -68,5 +68,32 @@ describe("startRun stream reader", () => {
     }), { status: 422 })));
     await expect(startRun("n", null, {}, () => undefined, new AbortController().signal))
       .rejects.toThrow("CGPA: Input should be less than or equal to 10");
+  });
+});
+
+describe("agent notes", () => {
+  it("saves with PUT, the browser id and the markdown", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 7, company: "Acme", markdown: "# New" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await updateNote(7, "# New")).toEqual({ id: 7, company: "Acme", markdown: "# New" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/notes\/7$/);
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual({ markdown: "# New" });
+    expect((init.headers as Record<string, string>)["X-Browser-Id"]).toBeTruthy();
+  });
+
+  it("passes the server's message on for a note that is too long or not this browser's", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Note too long (limit 20000 characters)." }), { status: 413 })));
+    await expect(updateNote(7, "x")).rejects.toThrow("Note too long (limit 20000 characters).");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "No such note." }), { status: 404 })));
+    await expect(deleteNote(7)).rejects.toThrow("No such note.");
+  });
+
+  it("deletes with DELETE", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ deleted: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await deleteNote(3);
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[1].method).toBe("DELETE");
   });
 });

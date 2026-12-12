@@ -168,7 +168,8 @@ export default function Home() {
 
       <div className="mt-12">
         <NotesBox knowledge={notes.knowledge} loadError={notes.error} edits={notes.edits} disabled={live}
-          onEdit={notes.edit} onReset={notes.reset} onRetry={notes.reload} />
+          onEdit={notes.edit} onReset={notes.reset} onRetry={notes.reload}
+          onSaveAgentNote={notes.saveAgentNote} onDeleteAgentNote={notes.deleteAgentNote} />
       </div>
     </main>
   );

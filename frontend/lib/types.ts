@@ -75,5 +75,8 @@ export type Profile = {
 // GET /knowledge: the note files (editable in this browser) and the notes the agent saved (read-only).
 export type Knowledge = {
   files: { path: string; markdown: string }[];
-  saved_notes: { company: string; markdown: string }[];
+  saved_notes: SavedNote[];
 };
+
+// A note the agent wrote after an approved add. This browser can edit or delete its own.
+export type SavedNote = { id: number; company: string; markdown: string };

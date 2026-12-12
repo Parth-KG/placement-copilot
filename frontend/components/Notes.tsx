@@ -1,28 +1,40 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MAX_NOTE_CHARS } from "@/lib/api";
-import type { Knowledge } from "@/lib/types";
+import { downloadMarkdown, noteFileName } from "@/lib/notes";
+import type { Knowledge, SavedNote } from "@/lib/types";
 import { Button } from "./ui";
 
-type Selected = { kind: "file"; path: string } | { kind: "saved"; index: number };
+type Selected = { kind: "file"; path: string } | { kind: "saved"; id: number };
 
-// The notes the agent searches before the web. Edits stay in this browser and go with each run;
-// the files on the server never change. Closed by default: this is a power feature, not the front page.
-export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onReset, onRetry }: {
+// The notes the agent searches before the web. Two kinds:
+// note files: edits stay in this browser and go with each run; the files on the server never change.
+// notes the agent saved: stored on the server for this browser; Save and Delete change them there.
+// Closed by default: this is a power feature, not the front page.
+export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onReset, onRetry, onSaveAgentNote, onDeleteAgentNote }: {
   knowledge: Knowledge | null; loadError: string | null; edits: Record<string, string>; disabled: boolean;
   onEdit: (path: string, text: string) => void; onReset: (path: string) => void; onRetry: () => void;
+  onSaveAgentNote: (id: number, markdown: string) => Promise<void>; onDeleteAgentNote: (id: number) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Selected | null>(null);
+  // Unsaved changes to agent notes, by id. Not in localStorage: Save sends them to the server.
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const files = knowledge?.files ?? [];
   const saved = knowledge?.saved_notes ?? [];
   const isEdited = (path: string) => path in edits && edits[path] !== files.find((f) => f.path === path)?.markdown;
+  const isUnsaved = (n: SavedNote) => n.id in drafts && drafts[n.id] !== n.markdown;
   const editedCount = files.filter((f) => isEdited(f.path)).length;
-  const current: Selected | null = selected ?? (files[0] ? { kind: "file", path: files[0].path } : null);
+
+  // Fall back to the first file when nothing is chosen or the chosen note was deleted.
+  const chosenNote = selected?.kind === "saved" ? saved.find((n) => n.id === selected.id) : undefined;
+  const current: Selected | null = selected?.kind === "file" || chosenNote ? selected
+    : files[0] ? { kind: "file", path: files[0].path } : null;
+  const dropDraft = (id: number) => setDrafts(({ [id]: _drop, ...rest }) => rest);
 
   return (
     <section className="rounded-[3px] border border-rule bg-paper">
@@ -33,7 +45,7 @@ export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onRese
             Your notes{editedCount > 0 && <span className="ml-2 text-stamp-amber">{editedCount} edited</span>}
           </span>
           <span className="mt-1 block text-sm text-ink-soft">
-            The agent searches these before the web. Your edits stay in this browser and are sent with each run.
+            The agent searches these before the web. Edits to note files stay in this browser; notes the agent saved are kept on the server for you.
           </span>
         </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
@@ -48,22 +60,17 @@ export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onRese
 
           {knowledge && (
             <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-              <nav aria-label="Note files" className="space-y-5">
+              <nav aria-label="Notes" className="space-y-5">
                 <div>
                   <p className="mb-2 font-mono text-[11px] text-faint">Note files</p>
                   <ul className="space-y-0.5">
-                    {files.map((f) => {
-                      const active = current?.kind === "file" && current.path === f.path;
-                      return (
-                        <li key={f.path}>
-                          <button onClick={() => setSelected({ kind: "file", path: f.path })} aria-current={active ? "true" : undefined}
-                            className={`flex w-full items-center justify-between gap-2 border-l-2 px-2 py-1.5 text-left font-mono text-[12px] ${active ? "border-ink bg-ink/5 text-ink" : "border-transparent text-ink-soft hover:bg-ink/5"}`}>
-                            <span className="min-w-0 truncate" title={f.path}>{f.path}</span>
-                            {isEdited(f.path) && <span className="shrink-0 rounded-[3px] border border-stamp-amber px-1 text-[10px] text-stamp-amber uppercase">edited</span>}
-                          </button>
-                        </li>
-                      );
-                    })}
+                    {files.map((f) => (
+                      <li key={f.path}>
+                        <ListButton active={current?.kind === "file" && current.path === f.path} mono
+                          onClick={() => setSelected({ kind: "file", path: f.path })} label={f.path}
+                          badge={isEdited(f.path) ? "edited" : undefined} />
+                      </li>
+                    ))}
                   </ul>
                 </div>
                 <div>
@@ -72,17 +79,13 @@ export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onRese
                     <p className="text-xs text-faint">None yet. The agent saves a note when you approve adding a role.</p>
                   ) : (
                     <ul className="space-y-0.5">
-                      {saved.map((n, i) => {
-                        const active = current?.kind === "saved" && current.index === i;
-                        return (
-                          <li key={`${i}-${n.company}`}>
-                            <button onClick={() => setSelected({ kind: "saved", index: i })} aria-current={active ? "true" : undefined}
-                              className={`w-full truncate border-l-2 px-2 py-1.5 text-left text-[13px] ${active ? "border-ink bg-ink/5" : "border-transparent text-ink-soft hover:bg-ink/5"}`}>
-                              {n.company}
-                            </button>
-                          </li>
-                        );
-                      })}
+                      {saved.map((n) => (
+                        <li key={n.id}>
+                          <ListButton active={current?.kind === "saved" && current.id === n.id}
+                            onClick={() => setSelected({ kind: "saved", id: n.id })} label={n.company}
+                            badge={isUnsaved(n) ? "unsaved" : undefined} />
+                        </li>
+                      ))}
                     </ul>
                   )}
                 </div>
@@ -92,46 +95,22 @@ export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onRese
                 {current?.kind === "file" && (() => {
                   const server = files.find((f) => f.path === current.path)?.markdown ?? "";
                   const text = edits[current.path] ?? server;
-                  const over = text.length > MAX_NOTE_CHARS;
                   return (
-                    <>
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                        <p className="font-mono text-[12px] text-ink">{current.path}</p>
-                        <Button variant="outline" className="px-3 py-1 text-xs" disabled={disabled || !isEdited(current.path)}
-                          onClick={() => onReset(current.path)}>Reset this file</Button>
-                      </div>
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <div>
-                          <label htmlFor="note-editor" className="mb-1 block font-mono text-[11px] text-faint">Markdown</label>
-                          <textarea id="note-editor" value={text} disabled={disabled} spellCheck={false}
-                            onChange={(e) => onEdit(current.path, e.target.value)}
-                            className="h-[440px] w-full resize-y rounded-[3px] border border-rule bg-white/60 p-3 font-mono text-[12.5px] leading-relaxed text-ink-soft outline-none focus:border-ink disabled:opacity-60" />
-                          <p className={`mt-1 font-mono text-[11px] ${over ? "text-stamp-red" : "text-faint"}`}>
-                            {text.length.toLocaleString("en-IN")} / {MAX_NOTE_CHARS.toLocaleString("en-IN")} characters
-                            {over && ". Too long to send: shorten it or reset the file."}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="mb-1 font-mono text-[11px] text-faint">Preview</p>
-                          <div className="h-[440px] overflow-auto rounded-[3px] border border-rule-soft bg-paper p-4">
-                            <Markdown text={text} />
-                          </div>
-                        </div>
-                      </div>
-                      <p className="mt-3 text-xs text-faint">Saved in this browser as you type. The files on the server do not change.</p>
-                    </>
+                    <Editor key={current.path} title={current.path} text={text} disabled={disabled}
+                      onChange={(t) => onEdit(current.path, t)}
+                      downloadName={noteFileName({ path: current.path })}
+                      actions={<Button variant="outline" className="px-3 py-1 text-xs" disabled={disabled || !isEdited(current.path)}
+                        onClick={() => onReset(current.path)}>Reset this file</Button>}
+                      help="Saved in this browser as you type. The files on the server do not change." />
                   );
                 })()}
 
-                {current?.kind === "saved" && saved[current.index] && (
-                  <>
-                    <p className="mb-3 font-mono text-[12px] text-ink">
-                      {saved[current.index].company} <span className="text-faint">· saved by the agent, read only</span>
-                    </p>
-                    <div className="max-h-[480px] overflow-auto rounded-[3px] border border-rule-soft bg-paper p-4">
-                      <Markdown text={saved[current.index].markdown} />
-                    </div>
-                  </>
+                {current?.kind === "saved" && chosenNote && (
+                  <AgentNoteEditor key={chosenNote.id} note={chosenNote} draft={drafts[chosenNote.id]} disabled={disabled}
+                    onDraft={(t) => setDrafts((d) => ({ ...d, [chosenNote.id]: t }))}
+                    onDiscard={() => dropDraft(chosenNote.id)}
+                    onSave={async (t) => { await onSaveAgentNote(chosenNote.id, t); dropDraft(chosenNote.id); }}
+                    onDelete={async () => { await onDeleteAgentNote(chosenNote.id); dropDraft(chosenNote.id); setSelected(null); }} />
                 )}
               </div>
             </div>
@@ -139,6 +118,94 @@ export function NotesBox({ knowledge, loadError, edits, disabled, onEdit, onRese
         </div>
       )}
     </section>
+  );
+}
+
+function ListButton({ active, label, badge, mono = false, onClick }: {
+  active: boolean; label: string; badge?: string; mono?: boolean; onClick: () => void;
+}) {
+  return (
+    <button onClick={onClick} aria-current={active ? "true" : undefined}
+      className={`flex w-full items-center justify-between gap-2 border-l-2 px-2 py-1.5 text-left ${mono ? "font-mono text-[12px]" : "text-[13px]"} ${active ? "border-ink bg-ink/5 text-ink" : "border-transparent text-ink-soft hover:bg-ink/5"}`}>
+      <span className="min-w-0 truncate" title={label}>{label}</span>
+      {badge && <span className="shrink-0 rounded-[3px] border border-stamp-amber px-1 font-mono text-[10px] text-stamp-amber uppercase">{badge}</span>}
+    </button>
+  );
+}
+
+// One note: raw markdown on the left, the preview on the right, actions above, help and errors below.
+function Editor({ title, subtitle, text, disabled, onChange, actions, downloadName, help, error }: {
+  title: string; subtitle?: string; text: string; disabled: boolean; onChange: (t: string) => void;
+  actions: React.ReactNode; downloadName: string; help: string; error?: string | null;
+}) {
+  const over = text.length > MAX_NOTE_CHARS;
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="font-mono text-[12px] text-ink">{title}{subtitle && <span className="text-faint"> · {subtitle}</span>}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          <Button variant="outline" className="px-3 py-1 text-xs" onClick={() => downloadMarkdown(downloadName, text)}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />Download .md
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <label htmlFor="note-editor" className="mb-1 block font-mono text-[11px] text-faint">Markdown</label>
+          <textarea id="note-editor" value={text} disabled={disabled} spellCheck={false} onChange={(e) => onChange(e.target.value)}
+            className="h-[440px] w-full resize-y rounded-[3px] border border-rule bg-white/60 p-3 font-mono text-[12.5px] leading-relaxed text-ink-soft outline-none focus:border-ink disabled:opacity-60" />
+          <p className={`mt-1 font-mono text-[11px] ${over ? "text-stamp-red" : "text-faint"}`}>
+            {text.length.toLocaleString("en-IN")} / {MAX_NOTE_CHARS.toLocaleString("en-IN")} characters
+            {over && ". Too long: shorten it first."}
+          </p>
+        </div>
+        <div>
+          <p className="mb-1 font-mono text-[11px] text-faint">Preview</p>
+          <div className="h-[440px] overflow-auto rounded-[3px] border border-rule-soft bg-paper p-4"><Markdown text={text} /></div>
+        </div>
+      </div>
+      {error && <p className="mt-3 text-sm text-stamp-red" role="alert">{error}</p>}
+      <p className="mt-3 text-xs text-faint">{help}</p>
+    </>
+  );
+}
+
+function AgentNoteEditor({ note, draft, disabled, onDraft, onDiscard, onSave, onDelete }: {
+  note: SavedNote; draft: string | undefined; disabled: boolean;
+  onDraft: (t: string) => void; onDiscard: () => void; onSave: (t: string) => Promise<void>; onDelete: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const text = draft ?? note.markdown;
+  const changed = draft !== undefined && draft !== note.markdown;
+
+  const act = async (fn: () => Promise<void>) => {
+    setBusy(true); setError(null);
+    try { await fn(); } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong. Try again."); }
+    finally { setBusy(false); setConfirming(false); }
+  };
+  const off = disabled || busy;
+
+  const actions = confirming ? (
+    <>
+      <span className="text-xs text-stamp-red">Delete this note? The agent will not use it again.</span>
+      <Button variant="danger" className="px-3 py-1 text-xs" disabled={off} onClick={() => act(onDelete)}>Yes, delete</Button>
+      <Button variant="outline" className="px-3 py-1 text-xs" disabled={off} onClick={() => setConfirming(false)}>Cancel</Button>
+    </>
+  ) : (
+    <>
+      <Button variant="solid" className="px-3 py-1 text-xs" disabled={off || !changed} onClick={() => act(() => onSave(text))}>Save</Button>
+      <Button variant="outline" className="px-3 py-1 text-xs" disabled={off || !changed} onClick={() => { setError(null); onDiscard(); }}>Discard changes</Button>
+      <Button variant="danger" className="px-3 py-1 text-xs" disabled={off} onClick={() => { setError(null); setConfirming(true); }}>Delete</Button>
+    </>
+  );
+
+  return (
+    <Editor title={note.company} subtitle="saved by the agent" text={text} disabled={off} onChange={(t) => { setError(null); onDraft(t); }}
+      actions={actions} downloadName={noteFileName({ company: note.company })} error={error}
+      help="Saved on the server for this browser. The agent uses it on your next run." />
   );
 }
 

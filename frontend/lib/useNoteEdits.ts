@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getKnowledge } from "./api";
+import { deleteNote, getKnowledge, updateNote } from "./api";
 import type { Knowledge } from "./types";
 
 const NOTES_KEY = "placement-copilot-note-edits";
@@ -21,9 +21,10 @@ export function useNoteEdits() {
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
 
+  // Returns the request, so Save and Delete can wait for the fresh list before updating the screen.
   const reload = useCallback(() => {
     setError(null);
-    getKnowledge().then((k) => {
+    return getKnowledge().then((k) => {
       setKnowledge(k);
       // Drop edits for files that no longer exist on the server: they could never be sent.
       setEdits((prev) => {
@@ -59,5 +60,10 @@ export function useNoteEdits() {
     setEdits((prev) => { const { [path]: _drop, ...next } = prev; saveEdits(next); return next; });
   };
 
-  return { knowledge, error, edits, changed, edit, reset, reload };
+  // Notes the agent saved live on the server (per browser), not in localStorage.
+  // Both throw with the server's message, which the notes box shows next to the editor.
+  const saveAgentNote = async (id: number, markdown: string) => { await updateNote(id, markdown); await reload(); };
+  const deleteAgentNote = async (id: number) => { await deleteNote(id); await reload(); };
+
+  return { knowledge, error, edits, changed, edit, reset, reload, saveAgentNote, deleteAgentNote };
 }

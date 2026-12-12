@@ -1,7 +1,7 @@
 // Talks to the FastAPI backend. Streams are read with fetch (not EventSource),
 // because EventSource cannot send a POST body and cannot be aborted cleanly.
 
-import type { AgentEvent, Application, Knowledge, Profile } from "./types";
+import type { AgentEvent, Application, Knowledge, Profile, SavedNote } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -149,6 +149,23 @@ export async function trackAnyway(runId: string): Promise<{ reminder: { ics?: st
     throw new Error(errorText(detail, res.status));
   }
   return res.json();
+}
+
+async function failWith(res: Response): Promise<never> {
+  const detail = await res.json().then((j) => j.detail).catch(() => res.statusText);
+  throw new Error(errorText(detail, res.status));
+}
+
+// Edit a note the agent saved. The server checks it belongs to this browser (404 if not),
+// is not empty (422) and is not too long (413).
+export async function updateNote(id: number, markdown: string): Promise<SavedNote> {
+  const res = await fetch(`${API_URL}/notes/${id}`, { method: "PUT", headers: headers(true), body: JSON.stringify({ markdown }) });
+  return res.ok ? res.json() : failWith(res);
+}
+
+export async function deleteNote(id: number): Promise<void> {
+  const res = await fetch(`${API_URL}/notes/${id}`, { method: "DELETE", headers: headers() });
+  if (!res.ok) await failWith(res);
 }
 
 export async function getKnowledge(): Promise<Knowledge> {
