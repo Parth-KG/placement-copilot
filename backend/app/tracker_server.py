@@ -20,8 +20,8 @@ from datetime import date, datetime, timedelta
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
-from sqlalchemy import (JSON, Column, DateTime, Integer, MetaData, String, Table, Text, create_engine, insert,
-                        inspect, select, text)
+from sqlalchemy import (JSON, Column, DateTime, Integer, MetaData, String, Table, Text, create_engine, delete,
+                        insert, inspect, select, text, update)
 
 metadata = MetaData()
 PUBLIC = "public"  # the owner when no browser id is given
@@ -109,6 +109,10 @@ class Note(BaseModel):
 
 class NoteList(BaseModel):
     notes: list[Note]
+
+
+class NoteDeleted(BaseModel):
+    deleted: bool  # a typed result, so the MCP client gets structured output (a plain dict comes back empty)
 
 
 class Reminder(BaseModel):
@@ -210,6 +214,26 @@ def build_server(db_url: str) -> MCPServer:
         with engine.connect() as conn:
             rows = conn.execute(select(notes).where(notes.c.owner == owner).order_by(notes.c.id.desc())).all()
         return NoteList(notes=[Note(id=r.id, company=r.company, markdown=r.markdown) for r in rows])
+
+    @server.tool()
+    def note_update(id: int, markdown: str, owner: str = PUBLIC) -> Note:
+        """Replace the text of one of this owner's saved notes (the student correcting the agent's memory)."""
+        if not markdown.strip():
+            raise ToolError("A note cannot be empty. Delete it instead.")
+        mine = (notes.c.id == id) & (notes.c.owner == owner)  # another owner's note is treated as missing
+        with engine.begin() as conn:
+            if conn.execute(update(notes).where(mine).values(markdown=markdown)).rowcount == 0:
+                raise ToolError(f"No note {id} for this browser.")
+            row = conn.execute(select(notes).where(mine)).one()
+        return Note(id=row.id, company=row.company, markdown=row.markdown)
+
+    @server.tool()
+    def note_delete(id: int, owner: str = PUBLIC) -> NoteDeleted:
+        """Delete one of this owner's saved notes, so later runs stop using it."""
+        with engine.begin() as conn:
+            if conn.execute(delete(notes).where((notes.c.id == id) & (notes.c.owner == owner))).rowcount == 0:
+                raise ToolError(f"No note {id} for this browser.")
+        return NoteDeleted(deleted=True)
 
     return server
 

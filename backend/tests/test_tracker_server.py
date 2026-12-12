@@ -6,7 +6,8 @@ from app.mcp_tracker import TrackerToolError
 
 async def test_tools_are_listed(tracker):
     names = {t.name for t in (await tracker.client.list_tools()).tools}
-    assert names == {"tracker_add", "tracker_list", "tracker_conflicts", "reminder_create", "note_save", "notes_list"}
+    assert names == {"tracker_add", "tracker_list", "tracker_conflicts", "reminder_create", "note_save", "notes_list",
+                     "note_update", "note_delete"}
 
 
 async def test_add_then_list(tracker):
@@ -67,3 +68,18 @@ def test_old_tables_get_the_owner_column(tmp_path):
     build_server(url)
     with engine.connect() as conn:
         assert conn.execute(sa.text("SELECT owner FROM applications")).scalar() == "public"
+
+
+async def test_owner_can_edit_and_delete_only_their_own_notes(tracker):
+    note = await tracker.call("note_save", {"company": "Acme", "markdown": "# Acme\nCTC 6 LPA", "owner": "browser-a"})
+    with pytest.raises(TrackerToolError, match="No note"):
+        await tracker.call("note_update", {"id": note["id"], "markdown": "# hacked", "owner": "browser-b"})
+    with pytest.raises(TrackerToolError, match="No note"):
+        await tracker.call("note_delete", {"id": note["id"], "owner": "browser-b"})
+    with pytest.raises(TrackerToolError, match="empty"):
+        await tracker.call("note_update", {"id": note["id"], "markdown": "  ", "owner": "browser-a"})
+    fixed = await tracker.call("note_update", {"id": note["id"], "markdown": "# Acme\nCTC 8 LPA", "owner": "browser-a"})
+    assert "8 LPA" in fixed["markdown"]
+    assert (await tracker.call("notes_list", {"owner": "browser-a"}))["notes"][0]["markdown"].endswith("8 LPA")
+    assert (await tracker.call("note_delete", {"id": note["id"], "owner": "browser-a"})) == {"deleted": True}
+    assert (await tracker.call("notes_list", {"owner": "browser-a"}))["notes"] == []

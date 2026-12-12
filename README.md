@@ -53,11 +53,12 @@ flowchart LR
 ```
 
 - `backend/app/agent.py`: the agent loop, tool registry, server-side approval gate.
-- `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`, `note_save`, `notes_list`.
+- `backend/app/tracker_server.py`: MCP server (official `mcp` SDK) with `tracker_add`, `tracker_list`, `tracker_conflicts`, `reminder_create`, `note_save`, `notes_list`, `note_update`, `note_delete`.
 - `backend/app/knowledge.py` and `backend/knowledge/`: the markdown knowledge base and BM25 search.
 - `backend/app/mcp_tracker.py`: the agent's MCP client.
 - `backend/app/main.py`: FastAPI, SSE streaming, rate limit, and the routes: `POST /runs`, `POST /actions/{id}`,
-  `POST /runs/{id}/stop`, `POST /runs/{id}/track`, `GET /tracker`, `GET /knowledge`, `GET /profile`, `GET /health`.
+  `POST /runs/{id}/stop`, `POST /runs/{id}/track`, `GET /tracker`, `GET /knowledge`, `PUT /notes/{id}`,
+  `DELETE /notes/{id}`, `GET /profile`, `GET /health`.
 - `backend/app/eligibility.py`, `guardrails.py`, `llm.py`, `observability.py`, `tools/`.
 - `frontend/`: Next.js App Router, TypeScript, Tailwind, Motion. `lib/api.ts` reads the event stream and sends
   the browser id; `lib/view.ts` turns events into the screen. Components: verdict, agent log, approval card,
@@ -114,7 +115,9 @@ seniors' notes on past drives) plus notes it saved itself after an approved add.
 told to trust notes over the web and to name the file. Search is BM25 over heading-sized chunks:
 with tens of short files, keyword search is enough, needs no embedding API, and every score can
 be explained. Agent-written notes live in Postgres through the MCP server, because Render's disk
-is wiped on each deploy. Trade-off: BM25 misses synonyms ("stipend" vs "monthly pay"); with
+is wiped on each deploy, so they are rows of markdown text, not files on disk. The student can read, edit, delete and
+download them in the notes box; an edit is used from the next run, and only the browser that owns a note can change it.
+Trade-off: BM25 misses synonyms ("stipend" vs "monthly pay"); with
 hundreds of notes I would add embeddings and keep BM25 as a hybrid.
 
 **No login, so everything is scoped to the visitor's browser.**
@@ -187,7 +190,7 @@ Most desktop MCP clients take a config like this:
 
 ## Tests and evals
 
-`cd backend && pytest -q`: 68 tests, offline (a scripted fake model; the real MCP server runs in-process).
+`cd backend && pytest -q`: 70 tests, offline (a scripted fake model; the real MCP server runs in-process).
 `cd frontend && npm test`: 14 tests (vitest) for how the screen reads the event stream: events split across
 chunks, keep-alive lines, one bad event skipped, a stream cut before the end reported, a rejected action shown as skipped.
 
@@ -195,8 +198,8 @@ chunks, keep-alive lines, one bad event skipped, a stream cut before the end rep
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
 - Add to tracker anyway: works on a role the agent scored -80, only after the run has finished, only once, only from the browser that started the run, and adds the reminder.
 - Agent loop: step limit, unknown tool, bad arguments, tool used out of order, model timeout, Stop.
-- MCP server: tools listed, each owner sees only their own rows, clashes, duplicates and notes, old tables get the owner column, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
-- API: SSE format, keep-alive comments during long waits, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
+- MCP server: tools listed, each owner sees only their own rows, clashes, duplicates and notes, and can edit or delete only their own notes (never empty), old tables get the owner column, add/list, same-day and next-day clashes (test dates only; a registration deadline never clashes), `.ics` output, bad arguments.
+- API: SSE format, keep-alive comments during long waits, 404 for unknown actions, empty and oversized notices, rate limit, the student's own profile changes the verdict, bad profiles (CGPA 79.4, XII 120, a phone field, long text) are refused before a run, an edited note is used for that run only, one browser cannot see another's tracker or approve its action, an edited agent note is used on the next run (another browser gets a 404), bad browser ids are refused, and edits to unknown files (`../.env`) or oversized notes are refused.
 - Structured output: strict schema rules, retry once, give up after two; Groq's own schema rejection (HTTP 400) is retried the same way.
 - Eligibility: course names (B.Tech, BCA, MBA) are never treated as branches.
 - Skills: matched in code with aliases and plurals ("REST APIs" and "rest api", "ML" and "Machine learning"), "Java" is not "JavaScript", a missing skill never changes eligibility, and the match reaches the scorer as a fact.

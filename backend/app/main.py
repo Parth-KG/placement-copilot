@@ -6,7 +6,9 @@ POST /actions/{id}         approve or reject a pending action, stream the rest o
 POST /runs/{id}/track      the student's "Add to tracker anyway" after a finished run
 GET  /tracker              list the tracker
 GET  /profile              the demo profile (the form's starting values)
-GET  /knowledge            the note files, and the notes the agent saved (read-only)
+GET  /knowledge            the note files, and the notes the agent saved
+PUT  /notes/{id}           the student edits a note the agent saved
+DELETE /notes/{id}         the student deletes a note the agent saved
 """
 import asyncio
 import json
@@ -150,6 +152,10 @@ class Decision(BaseModel):
     approved: bool
 
 
+class NoteEdit(BaseModel):
+    markdown: str
+
+
 class TrackRequest(BaseModel):
     reminder: bool = True  # also add the registration deadline reminder, if the notice has one
 
@@ -228,7 +234,32 @@ async def knowledge(request: Request):
         saved = (await request.app.state.agent.tracker.call("notes_list", {"owner": browser_id(request)})).get("notes", [])
     except Exception:
         saved = []
-    return {"files": files, "saved_notes": [{"company": n["company"], "markdown": n["markdown"]} for n in saved]}
+    return {"files": files,
+            "saved_notes": [{"id": n["id"], "company": n["company"], "markdown": n["markdown"]} for n in saved]}
+
+
+# The agent's saved notes are its memory; the student can correct or remove them. Owner-checked in the MCP
+# tools, so a browser can only change its own notes (anyone else's id is answered as "not found").
+
+@app.put("/notes/{note_id}")
+async def edit_note(note_id: int, body: NoteEdit, request: Request):
+    if len(body.markdown) > MAX_NOTE_CHARS:
+        raise HTTPException(413, f"Note too long (limit {MAX_NOTE_CHARS} characters).")
+    if not body.markdown.strip():
+        raise HTTPException(422, "A note cannot be empty. Delete it instead.")
+    try:
+        return await request.app.state.agent.tracker.call(
+            "note_update", {"id": note_id, "markdown": body.markdown, "owner": browser_id(request)})
+    except TrackerToolError as err:
+        raise HTTPException(404, str(err)) from err
+
+
+@app.delete("/notes/{note_id}")
+async def delete_note(note_id: int, request: Request):
+    try:
+        return await request.app.state.agent.tracker.call("note_delete", {"id": note_id, "owner": browser_id(request)})
+    except TrackerToolError as err:
+        raise HTTPException(404, str(err)) from err
 
 
 @app.get("/tracker")

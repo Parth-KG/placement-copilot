@@ -178,3 +178,20 @@ async def test_skills_match_comes_with_the_eligibility_result(api):
     assert elig["result"]["skills"] == {"required": [], "matched": [], "missing": []}  # the test notice lists none
     too_many = {**student, "skills": [f"skill {i}" for i in range(31)]}
     assert (await api.post("/runs", json={"notice_text": "Acme", "profile": too_many})).status_code == 422
+
+
+async def test_student_edits_the_agents_note_and_the_next_run_uses_it(api, tracker):
+    saved = await tracker.call("note_save", {"company": "Acme", "markdown": "# Acme\nOld note", "owner": A["X-Browser-Id"]})
+    notes = (await api.get("/knowledge", headers=A)).json()["saved_notes"]
+    assert notes == [{"id": saved["id"], "company": "Acme", "markdown": "# Acme\nOld note"}]
+    assert (await api.put(f"/notes/{saved['id']}", json={"markdown": "# Acme\nPays late"}, headers=B)).status_code == 404
+    assert (await api.put(f"/notes/{saved['id']}", json={"markdown": "x" * 20001}, headers=A)).status_code == 413
+    assert (await api.put(f"/notes/{saved['id']}", json={"markdown": " "}, headers=A)).status_code == 422
+    r = await api.put(f"/notes/{saved['id']}", json={"markdown": "# Acme\nPays salaries late"}, headers=A)
+    assert r.status_code == 200 and r.json()["markdown"].endswith("late")
+    run = parse_sse((await api.post("/runs", json={"notice_text": "Acme is hiring"}, headers=A)).text)
+    found = next(e for e in run if e["type"] == "tool_result" and e["tool"] == "search_knowledge")
+    assert any("Pays salaries late" in x["text"] for x in found["result"]["results"])
+    assert (await api.delete(f"/notes/{saved['id']}", headers=B)).status_code == 404
+    assert (await api.delete(f"/notes/{saved['id']}", headers=A)).json() == {"deleted": True}
+    assert (await api.get("/knowledge", headers=A)).json()["saved_notes"] == []
