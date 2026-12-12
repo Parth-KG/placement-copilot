@@ -12,14 +12,14 @@ const MARK: Record<StepStatus, { status: StatusMarkStatus; color: string }> = {
   ok: { status: "done", color: "#1d1b17" },
   error: { status: "failed", color: "#1d1b17" },
   waiting: { status: "pending", color: "#9a6400" },
-  skipped: { status: "cancelled", color: "#857d6c" },
-  stopped: { status: "cancelled", color: "#857d6c" },
+  skipped: { status: "cancelled", color: "#6e6656" },
+  stopped: { status: "cancelled", color: "#6e6656" },
 };
 
 // AnimatedList ships with raised tiles; on paper each step is a ruled line instead.
 const PAPER_LIST = {
   "--al-tile": "transparent", "--al-tile-shadow": "none", "--al-tile-edge": "transparent",
-  "--al-tile-highlight": "transparent", "--al-ink": "#1d1b17", "--al-muted": "#857d6c",
+  "--al-tile-highlight": "transparent", "--al-ink": "#1d1b17", "--al-muted": "#6e6656",
   "--al-hover": "none", "--al-press": "none", "--al-active": "none",
 } as CSSProperties;
 
@@ -59,7 +59,7 @@ function Status({ view, running }: { view: View; running: boolean }) {
   return (
     <LatticeLoader status={status} label="Thinking" doneLabel="Finished"
       errorLabel={view.finished === "cancelled" ? "Stopped" : "Stopped on an error"} showTimer={false}
-      color="#1d1b17" doneColor="#2f6b2a" errorColor={view.finished === "cancelled" ? "#857d6c" : "#b8322a"}
+      color="#1d1b17" doneColor="#2f6b2a" errorColor={view.finished === "cancelled" ? "#6e6656" : "#b8322a"}
       cellSize={5} gap={2} fontSize={13} />
   );
 }

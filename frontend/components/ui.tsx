@@ -1,16 +1,13 @@
 import type { ReactNode } from "react";
-import BorderGlow from "./reactbits/BorderGlow";
 
-// A sheet of paper on the board. The border picks up a faint ink outline near the cursor.
+// A sheet of paper on the board. The border darkens a little under the cursor.
 export function Card({ title, icon, children, className = "", action }: {
   title: string; icon?: ReactNode; children: ReactNode; className?: string; action?: ReactNode;
 }) {
   return (
     <div className={`rise ${className}`}>
-      <BorderGlow backgroundColor="#fbf8f1" borderRadius={3} glowColor="35 18 12" glowIntensity={0.45}
-        glowRadius={16} edgeSensitivity={35} coneSpread={22} fillOpacity={0.08}
-        colors={["#1d1b17", "#5c5546", "#857d6c"]}>
-        <section className="p-5">
+      <div className="rounded-[3px] border border-rule bg-paper shadow-[0_1px_2px_rgb(29_27_23/0.05),0_6px_18px_-10px_rgb(29_27_23/0.18)] transition-colors duration-200 hover:border-ink/45">
+        <section className="relative p-5">
           <div className="mb-4 flex items-center justify-between gap-3 border-b border-rule pb-2">
             <h2 className="flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.14em] text-muted uppercase">
               {icon}{title}
@@ -19,7 +16,7 @@ export function Card({ title, icon, children, className = "", action }: {
           </div>
           {children}
         </section>
-      </BorderGlow>
+      </div>
     </div>
   );
 }

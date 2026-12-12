@@ -18,8 +18,6 @@ export function Verdict({ view, onTracked }: { view: View; onTracked: () => void
   const e = view.eligibility;
   if (e) {
     stamps.push(e.eligible ? { ink: "green", text: "Eligible" } : { ink: "red", text: "Not eligible" });
-    const unknown = e.rules.filter((r) => r.status === "not_stated").length;
-    if (e.eligible && unknown > 0) stamps.push({ ink: "amber", text: `${unknown} rule${unknown > 1 ? "s" : ""} not stated` });
   }
   if (n.bond_months) stamps.push({ ink: "red", text: `Bond ${n.bond_months} months` });
   if (view.conflicts && view.conflicts.length > 0) stamps.push({ ink: "amber", text: "Date clash" });
@@ -45,11 +43,9 @@ export function Verdict({ view, onTracked }: { view: View; onTracked: () => void
       <h2 className="mt-1 font-serif text-3xl font-semibold tracking-tight">{n.company}</h2>
       <p className="mt-0.5 text-sm text-ink-soft">{n.roles.join(", ") || "Role not stated"}</p>
 
-      {stamps.length > 0 && (
-        <div className="mt-5 flex flex-wrap gap-3">
-          {stamps.map((s, i) => <Stamp key={s.text} ink={s.ink} tilt={tilts[i % tilts.length]} delay={i * 90}>{s.text}</Stamp>)}
-        </div>
-      )}
+      <div className="mt-5 flex min-h-9 flex-wrap gap-3">
+        {stamps.map((s, i) => <Stamp key={s.text} ink={s.ink} tilt={tilts[i % tilts.length]} delay={i * 90}>{s.text}</Stamp>)}
+      </div>
 
       <div className="mt-6 grid gap-6 border-t border-rule pt-5 sm:grid-cols-[auto_1fr]">
         <div className="min-w-40">
@@ -144,5 +140,24 @@ function TrackAnyway({ runId, eligible, onTracked }: { runId: string; eligible: 
       )}
       {error && <p className="mt-2 text-sm text-stamp-red" role="alert">{error}</p>}
     </div>
+  );
+}
+
+// Before the first run: an outline of where the verdict will go, so a new visitor knows what to expect.
+export function VerdictPlaceholder() {
+  return (
+    <section className="rounded-[3px] border-2 border-dashed border-rule bg-paper/70 p-6" aria-label="What you will get">
+      <p className="font-mono text-[11px] tracking-[0.14em] text-faint uppercase">Verdict</p>
+      <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
+        The verdict appears here: whether you are eligible, a fit score, red flags such as bonds or sales roles,
+        and the deadline. The agent shows each step on the right as it works.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-3" aria-hidden="true">
+        {["Eligible?", "Bond", "Date clash"].map((t, i) => (
+          <span key={t} className="rounded-[3px] border-2 border-dashed border-rule px-2.5 py-1 font-mono text-[12px] tracking-[0.12em] text-faint uppercase"
+            style={{ transform: `rotate(${[-2, 1.5, -1][i]}deg)` }}>{t}</span>
+        ))}
+      </div>
+    </section>
   );
 }

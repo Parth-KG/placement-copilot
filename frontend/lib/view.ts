@@ -26,6 +26,8 @@ export type View = {
   skipped: string[];
   ics: string | null;
   pending: Extract<AgentEvent, { type: "approval_required" }> | null;
+  // True once the run has paused for a sign-off. A retry after that starts the whole run again.
+  hadApproval: boolean;
   warning: string[] | null;
   summary: string | null;
   error: string | null;
@@ -38,7 +40,7 @@ export function deriveView(events: AgentEvent[]): View {
   const v: View = {
     runId: null, steps: 0, maxSteps: 10, timeline: [], notice: null, eligibility: null, fit: null,
     research: null, conflicts: null, alreadyTracked: [], knowledge: null, added: false, reminderSet: false,
-    skipped: [], ics: null, pending: null, warning: null, summary: null, error: null, finished: null,
+    skipped: [], ics: null, pending: null, hadApproval: false, warning: null, summary: null, error: null, finished: null,
   };
   const byCall = new Map<string, ToolItem>();
 
@@ -58,6 +60,7 @@ export function deriveView(events: AgentEvent[]): View {
         const item = lastCallFor(v.timeline, e.tool);
         if (item) item.status = "waiting";
         v.pending = e;
+        v.hadApproval = true;
         break;
       }
       case "tool_result": {

@@ -26,11 +26,6 @@ export function NoticeCard({ notice }: { notice: Notice }) {
           </div>
         ))}
       </dl>
-      {notice.bond_text && (
-        <blockquote className="mt-4 border-l-2 border-stamp-red pl-3 font-mono text-xs leading-relaxed text-stamp-red">
-          &ldquo;{notice.bond_text}&rdquo;
-        </blockquote>
-      )}
     </Card>
   );
 }
@@ -85,12 +80,6 @@ export function FitCard({ fit }: { fit: Fit }) {
         <List title="Met" items={fit.must_haves_met} sign="✓" tone="text-stamp-green" />
         <List title="Missed" items={fit.must_haves_missed} sign="○" tone="text-faint" />
       </div>
-      {fit.red_flags.length > 0 && (
-        <div className="mt-4 border-t border-dashed border-rule pt-3">
-          <p className="mb-1.5 font-mono text-[11px] text-stamp-red">Red flags</p>
-          <List items={fit.red_flags} sign="✕" tone="text-stamp-red" />
-        </div>
-      )}
     </Card>
   );
 }

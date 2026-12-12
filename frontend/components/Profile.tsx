@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Profile } from "@/lib/types";
 import { Button, Card } from "./ui";
 
@@ -55,12 +55,24 @@ function validate(d: Draft): { profile?: Profile; errors: Record<string, string>
   };
 }
 
-export function ProfileCard({ profile, isDemo, disabled, onSave, onReset }: {
+export function ProfileCard({ profile, isDemo, disabled, editSignal = 0, onSave, onReset }: {
   profile: Profile | null; isDemo: boolean; disabled: boolean;
+  // Goes up by one each time the page asks to open the editor ("Change" next to the notice).
+  editSignal?: number;
   onSave: (p: Profile) => void; onReset: () => void;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (editSignal === 0 || !profile) return;
+    setDraft((d) => d ?? toDraft(profile));
+    setErrors({});
+    boxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    // Only a new request opens the editor, not a profile change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editSignal]);
 
   const edit = () => { if (profile) { setDraft(toDraft(profile)); setErrors({}); } };
   const save = () => {
@@ -79,6 +91,7 @@ export function ProfileCard({ profile, isDemo, disabled, onSave, onReset }: {
     : null;
 
   return (
+    <div ref={boxRef}>
     <Card title={isDemo ? "Your profile (demo)" : "Your profile"} action={action}>
       {!profile && <p className="text-sm text-faint">Loading the profile. If the server was asleep, this takes about a minute.</p>}
 
@@ -127,6 +140,7 @@ export function ProfileCard({ profile, isDemo, disabled, onSave, onReset }: {
         </form>
       )}
     </Card>
+    </div>
   );
 }
 

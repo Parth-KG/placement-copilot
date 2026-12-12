@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApprovalCard } from "@/components/Approval";
 import { NotesBox } from "@/components/Notes";
 import { ProfileCard } from "@/components/Profile";
@@ -9,14 +9,14 @@ import { Summary } from "@/components/Summary";
 import { Timeline } from "@/components/Timeline";
 import { TrackerPanel } from "@/components/Tracker";
 import { Button } from "@/components/ui";
-import { Verdict } from "@/components/Verdict";
-import { MAX_NOTE_CHARS, MAX_NOTICE_CHARS, decide, getDemoProfile, getKnowledge, listTracker, startRun, stopRun } from "@/lib/api";
+import { Verdict, VerdictPlaceholder } from "@/components/Verdict";
+import { MAX_NOTE_CHARS, MAX_NOTICE_CHARS, getDemoProfile, listTracker } from "@/lib/api";
 import { SAMPLES } from "@/lib/samples";
-import type { AgentEvent, Application, Knowledge, Profile } from "@/lib/types";
-import { deriveView } from "@/lib/view";
+import type { Application, Profile } from "@/lib/types";
+import { useAgentRun } from "@/lib/useAgentRun";
+import { useNoteEdits } from "@/lib/useNoteEdits";
 
 const PROFILE_KEY = "placement-copilot-profile";
-const NOTES_KEY = "placement-copilot-note-edits";
 
 // Browser storage can be missing or throw (private mode, blocked storage). The app works without it.
 function loadSaved(): Profile | null {
@@ -26,36 +26,14 @@ function save(p: Profile | null) {
   try { if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); else localStorage.removeItem(PROFILE_KEY); } catch { /* not saved */ }
 }
 
-function loadNoteEdits(): Record<string, string> {
-  try { const raw = localStorage.getItem(NOTES_KEY); return raw ? JSON.parse(raw) : {}; } catch { return {}; }
-}
-function saveNoteEdits(edits: Record<string, string>) {
-  try { localStorage.setItem(NOTES_KEY, JSON.stringify(edits)); } catch { /* not saved */ }
-}
-
 export default function Home() {
   const [notice, setNotice] = useState(SAMPLES[0].text);
-  const [events, setEvents] = useState<AgentEvent[]>([]);
-  const [running, setRunning] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
   const [apps, setApps] = useState<Application[]>([]);
   const [trackerError, setTrackerError] = useState<string | null>(null);
   const [demoProfile, setDemoProfile] = useState<Profile | null>(null);
   const [ownProfile, setOwnProfile] = useState<Profile | null>(null);
   const [today, setToday] = useState("");
-  const [knowledge, setKnowledge] = useState<Knowledge | null>(null);
-  const [knowledgeError, setKnowledgeError] = useState<string | null>(null);
-  const [noteEdits, setNoteEdits] = useState<Record<string, string>>({});
-  const abortRef = useRef<AbortController | null>(null);
-  // A new run replaces the old results only when its first event arrives, so a request the
-  // server refuses (bad profile, note too long) keeps the last results on screen.
-  const freshRef = useRef(false);
-
-  const view = useMemo(() => deriveView(events), [events]);
-  const onEvent = useCallback((e: AgentEvent) => {
-    if (freshRef.current) { freshRef.current = false; setEvents([e]); return; }
-    setEvents((prev) => [...prev, e]);
-  }, []);
+  const [editProfileSignal, setEditProfileSignal] = useState(0);
   const profile = ownProfile ?? demoProfile;
 
   const refreshTracker = useCallback(() => {
@@ -64,90 +42,29 @@ export default function Home() {
     getDemoProfile().then(setDemoProfile).catch(() => undefined);
   }, []);
 
-  const loadKnowledge = useCallback(() => {
-    setKnowledgeError(null);
-    getKnowledge().then((k) => {
-      setKnowledge(k);
-      // Drop edits for files that no longer exist on the server: they could never be sent.
-      setNoteEdits((prev) => {
-        const known = new Set(k.files.map((f) => f.path));
-        const kept = Object.fromEntries(Object.entries(prev).filter(([p]) => known.has(p)));
-        if (Object.keys(kept).length !== Object.keys(prev).length) saveNoteEdits(kept);
-        return kept;
-      });
-    }).catch(() => setKnowledgeError("Could not load your notes. If the server was asleep, it takes about a minute to wake up."));
-  }, []);
+  const notes = useNoteEdits();
+  // After every request: the agent may have added to the tracker or saved a note.
+  const agent = useAgentRun(() => { refreshTracker(); notes.reload(); });
+  const { view, events, running, requestError, live } = agent;
 
   useEffect(() => {
     refreshTracker();
-    setNoteEdits(loadNoteEdits());
-    loadKnowledge();
     setOwnProfile(loadSaved());
     setToday(new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }));
-  }, [refreshTracker, loadKnowledge]);
-
-  // Only files that differ from the server copy are sent.
-  const changedNotes = useMemo(() => {
-    const server = new Map((knowledge?.files ?? []).map((f) => [f.path, f.markdown]));
-    return Object.fromEntries(Object.entries(noteEdits).filter(([p, t]) => server.get(p) !== t));
-  }, [noteEdits, knowledge]);
-
-  const editNote = (path: string, text: string) => {
-    setNoteEdits((prev) => {
-      const server = knowledge?.files.find((f) => f.path === path)?.markdown;
-      const next = { ...prev };
-      if (text === server) delete next[path]; else next[path] = text;
-      saveNoteEdits(next);
-      return next;
-    });
-  };
-  const resetNote = (path: string) => {
-    setNoteEdits((prev) => { const { [path]: _drop, ...next } = prev; saveNoteEdits(next); return next; });
-  };
-
-  // Runs one streaming request (a new run or an approval) with loading, error and abort handling.
-  async function stream(request: (signal: AbortSignal) => Promise<void>) {
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setRunning(true);
-    setRequestError(null);
-    try {
-      await request(controller.signal);
-    } catch (err) {
-      if (!controller.signal.aborted) setRequestError(err instanceof Error ? err.message : "Something went wrong");
-    } finally {
-      setRunning(false);
-      refreshTracker();
-      loadKnowledge();
-    }
-  }
+  }, [refreshTracker]);
 
   const run = () => {
-    const tooLongNotes = Object.entries(changedNotes).filter(([, t]) => t.length > MAX_NOTE_CHARS).map(([p]) => p);
+    const tooLongNotes = Object.entries(notes.changed).filter(([, t]) => t.length > MAX_NOTE_CHARS).map(([p]) => p);
     if (tooLongNotes.length) {
-      setRequestError(`Note too long (limit ${MAX_NOTE_CHARS.toLocaleString("en-IN")} characters): ${tooLongNotes.join(", ")}. Shorten it or reset it in Your notes.`);
+      agent.fail(`Note too long (limit ${MAX_NOTE_CHARS.toLocaleString("en-IN")} characters): ${tooLongNotes.join(", ")}. Shorten it or reset it in Your notes.`);
       return;
     }
-    freshRef.current = true;
-    // Without a profile of their own, the server uses its demo profile.
-    stream((signal) => startRun(notice, ownProfile, changedNotes, onEvent, signal));
+    agent.start(notice, ownProfile, notes.changed);
   };
-
-  // Works while streaming and while the run is paused for a sign-off.
-  const stop = () => {
-    abortRef.current?.abort();
-    if (view.runId) stopRun(view.runId);
-    onEvent({ type: "done", status: "cancelled" });
-  };
-
-  const onDecide = (approved: boolean) => {
-    if (!view.pending) return;
-    const id = view.pending.action_id;
-    stream((signal) => decide(id, approved, onEvent, signal));
-  };
+  const stop = agent.stop;
+  const onDecide = agent.decide;
 
   const tooLong = notice.length > MAX_NOTICE_CHARS;
-  const live = running || !!view.pending;
 
   return (
     <main className="mx-auto max-w-[1200px] px-5 pt-8 pb-16 sm:px-8">
@@ -183,6 +100,16 @@ export default function Home() {
             <textarea id="notice" value={notice} onChange={(e) => setNotice(e.target.value)} disabled={live} rows={10}
               placeholder="Paste the notice here, from the mail, PDF or WhatsApp forward"
               className="w-full resize-y rounded-[3px] border border-rule-soft bg-white/50 p-4 font-mono text-[13px] leading-relaxed text-ink-soft outline-none focus:border-ink disabled:opacity-70" />
+            <p className="mt-3 text-xs text-muted">
+              {profile ? (
+                <>
+                  <span className="font-mono text-faint">Checking against: </span>
+                  {profile.name} · {profile.branch} · {profile.batch} · CGPA {profile.ug_cgpa}{" "}
+                  <button onClick={() => setEditProfileSignal((n) => n + 1)} disabled={live}
+                    className="ml-1 font-mono text-[11px] text-ink underline underline-offset-4 disabled:opacity-40">Change</button>
+                </>
+              ) : <span className="font-mono text-faint">Loading your profile</span>}
+            </p>
             <div className="mt-3 flex items-center justify-between gap-3">
               <span className={`font-mono text-[11px] ${tooLong ? "text-stamp-red" : "text-faint"}`}>
                 {notice.length.toLocaleString("en-IN")} / {MAX_NOTICE_CHARS.toLocaleString("en-IN")} characters
@@ -203,19 +130,24 @@ export default function Home() {
 
           {(requestError || view.error) && (
             <section className="rise flex items-center justify-between gap-3 rounded-[3px] border border-stamp-red bg-paper p-4 text-sm" role="alert">
-              <span className="text-stamp-red">{requestError ?? view.error}</span>
-              <Button variant="danger" className="px-3 py-1 text-xs" onClick={run}>Try again</Button>
+              <span>
+                <span className="text-stamp-red">{requestError ?? view.error}</span>
+                {/* The server cannot pick up a run after an error, so say plainly that it starts again. */}
+                {view.hadApproval && <span className="mt-1 block text-xs text-muted">Starting over runs every step again, including the ones you already signed off.</span>}
+              </span>
+              <Button variant="danger" className="shrink-0 px-3 py-1 text-xs" onClick={run}>{view.hadApproval ? "Start over" : "Try again"}</Button>
             </section>
           )}
 
           {view.pending && <ApprovalCard pending={view.pending} busy={running} onDecide={onDecide} onStop={stop} />}
 
+          {events.length === 0 && !requestError && <VerdictPlaceholder />}
           <Verdict view={view} onTracked={refreshTracker} />
 
           {view.finished === "done" && view.summary && <Summary text={view.summary} ics={view.ics} />}
           {view.finished === "cancelled" && <p className="font-mono text-sm text-muted">Run stopped. Nothing more was written.</p>}
 
-          <div className="grid gap-6 xl:grid-cols-2">
+          <div className="space-y-6">
             {view.notice && <NoticeCard notice={view.notice} />}
             {view.eligibility && <EligibilityCard result={view.eligibility} />}
             {view.fit && <FitCard fit={view.fit} />}
@@ -227,7 +159,7 @@ export default function Home() {
 
         <aside className="space-y-6 self-start lg:sticky lg:top-6">
           <Timeline view={view} running={running} />
-          <ProfileCard profile={profile} isDemo={!ownProfile} disabled={live}
+          <ProfileCard profile={profile} isDemo={!ownProfile} disabled={live} editSignal={editProfileSignal}
             onSave={(p) => { setOwnProfile(p); save(p); }}
             onReset={() => { setOwnProfile(null); save(null); }} />
           <TrackerPanel apps={apps} error={trackerError} onRefresh={refreshTracker} />
@@ -235,8 +167,8 @@ export default function Home() {
       </div>
 
       <div className="mt-12">
-        <NotesBox knowledge={knowledge} loadError={knowledgeError} edits={noteEdits} disabled={live}
-          onEdit={editNote} onReset={resetNote} onRetry={loadKnowledge} />
+        <NotesBox knowledge={notes.knowledge} loadError={notes.error} edits={notes.edits} disabled={live}
+          onEdit={notes.edit} onReset={notes.reset} onRetry={notes.reload} />
       </div>
     </main>
   );
