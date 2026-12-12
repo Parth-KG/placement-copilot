@@ -1,5 +1,7 @@
 # Placement Copilot
 
+[![CI](https://github.com/Parth-KG/placement-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Parth-KG/placement-copilot/actions/workflows/ci.yml)
+
 An AI agent that turns a messy campus placement notice into a decision.
 Paste the notice and it extracts the details, checks your eligibility with fixed rules,
 reads your own notes and then the web about the company, scores the fit, checks for date clashes,
@@ -35,7 +37,7 @@ week of 2 to 9 Dec I had at least ten of them (the eval below uses ten).
 The model decides which tool to call and when. Steps marked 2 run together in one step.
 If the model tries to finish before the plan is done (seen live: it skipped the clash check and
 asked "shall I add this?" in text), a completion check in code reminds it which steps are missing (at most once per step). If it skipped the web research, it is also asked to score again.
-A full run is 6 to 8 of the 10 allowed steps.
+A full run is 7 to 9 of the 10 allowed steps.
 
 ## Architecture
 
@@ -59,17 +61,35 @@ flowchart LR
 - `backend/app/main.py`: FastAPI, SSE streaming, rate limit, and the routes: `POST /runs`, `POST /actions/{id}`,
   `POST /runs/{id}/stop`, `POST /runs/{id}/track`, `GET /tracker`, `GET /knowledge`, `PUT /notes/{id}`,
   `DELETE /notes/{id}`, `GET /profile`, `GET /health`.
-- `backend/app/eligibility.py`, `guardrails.py`, `llm.py`, `observability.py`, `tools/`.
+- `backend/app/eligibility.py` (fixed rules) and `skills.py` (skill matching), both plain code.
+- `backend/app/guardrails.py`, `llm.py`, `observability.py`, `models.py`, `profile.py`, `tools/` (extract, research, score).
 - `frontend/`: Next.js App Router, TypeScript, Tailwind, Motion. `lib/api.ts` reads the event stream and sends
-  the browser id; `lib/view.ts` turns events into the screen. Components: verdict, agent log, approval card,
+  the browser id; `lib/view.ts` turns events into the screen; `lib/useAgentRun.ts` and `lib/useNoteEdits.ts` hold
+  the run and the notes state. Components: verdict, agent log, approval card,
   results, profile form, notes box (react-markdown with remark-gfm for the preview, no raw HTML), tracker.
   A few small animation components are adapted from React Bits (MIT + Commons Clause, credited in each file).
+
+### Repository layout
+
+```
+backend/        FastAPI API, agent loop, tools, MCP tracker server, Dockerfile (Render builds from here)
+  app/          the application code (agent.py, main.py, eligibility.py, skills.py, knowledge.py, ...)
+  knowledge/    the curated markdown notes the agent searches
+  tests/        pytest suite (offline)
+  scripts/      smoke_extract.py: one real extraction call, for a quick manual check
+frontend/       Next.js app (Vercel builds from here); lib/ has the event-stream code and its tests
+eval/           run_eval.py and the scores; the real notices stay private and are not in the repo
+.github/        CI: backend and frontend tests on every push
+render.yaml     Render blueprint for the backend
+.env.example    every setting the backend reads, without values
+```
 
 ### Events streamed to the browser
 
 `run_started`, `warning` (injection tripwire), `step`, `tool_call`, `tool_result`,
 `approval_required`, `note` (completion check), `done`, `error`. A `tool_result` for an action
-the student rejected carries `rejected: true`. The UI shows them as a live timeline and renders
+the student rejected carries `rejected: true`. While the agent waits on the model, the server sends a
+`: keep-alive` comment every 15 seconds so proxies do not cut the stream. The UI shows them as a live timeline and renders
 the eligibility table, fit card, clash warning and approval card from tool results.
 
 ## Key decisions
@@ -124,17 +144,18 @@ hundreds of notes I would add embeddings and keep BM25 as a hybrid.
 The browser makes a random id once and sends it with every request (`X-Browser-Id`). Each id has its own
 tracker, reminders and saved notes: every tracker row has an `owner`, every MCP tool filters by it, and the
 agent adds the owner from the run, never from the model. An action can only be approved by the browser that
-started the run. The profile form and the notes box (raw markdown next to its preview) also live in the browser
-and are sent with each run; the server checks them (CGPA 0 to 10, only existing note files, size limits) and
-stores nothing, so one visitor never changes what another sees. An edited note is marked "(your edit)" wherever
-it is used. Trade-offs: the id is a hard-to-guess key, not a password (anyone who has it sees that tracker), and
+started the run. The profile form and edits to the note files (raw markdown next to its preview) live in the browser and are
+sent with each run; the server checks them (CGPA 0 to 10, only existing note files, size limits) and stores
+nothing, so one visitor never changes what another sees. An edited file is marked "(your edit)" wherever it is
+used. Edits to the notes the agent saved are stored on the server, under that browser's id. Trade-offs: the id is a hard-to-guess key, not a password (anyone who has it sees that tracker), and
 nothing follows you to another device. Tables made before owners existed get the column on startup
 (`add_owner_column`); anything bigger would need a real migration tool such as Alembic.
 
 **Strict structured outputs plus validation.**
 Groq's strict JSON schema mode needs every field required, `additionalProperties: false` and
 nullable types as `["x", "null"]`; `to_strict_schema()` rewrites Pydantic's schema to match.
-Output is validated again with Pydantic; on failure the model gets the error and one retry.
+Output is validated again with Pydantic; on failure the model gets the error and one retry. Groq also checks the
+schema itself and answers 400 when the model breaks it; that rejection gets the same single retry.
 
 ## Guardrails
 
@@ -144,8 +165,10 @@ Output is validated again with Pydantic; on failure the model gets the error and
   ignore model-supplied facts.
 - `score_fit` never sees the raw notice, only extracted fields.
 - Tool errors go back to the model as structured errors; model failures end the run with a clear error.
-- 10-step limit, 30 s model timeout with 2 retries, notice length cap, 20 runs per IP per hour.
-- The profile holds only branch, batch, marks and preferences; extra fields (a phone number, say) are refused.
+- 10-step limit, 30 s model timeout with 2 retries, notice length cap, a run limit per hour (20 by default, 60 on
+  the live app; see Known limitations for why it is shared). A provider rate limit stops the run with a plain message.
+- The profile holds only branch, batch, marks, preferences and skills; extra fields (a phone number, say) are refused.
+- Only the browser that owns a saved note, a run or a pending action can change, stop or approve it.
 - Edited notes are the visitor's own input and only reach their own run. They are trusted like notes, so a
   visitor could write instructions into one, but only to their own run, and every write still needs approval.
 
@@ -157,8 +180,9 @@ cp .env.example .env            # add GROQ_API_KEY; TAVILY, DATABASE_URL, LANGFU
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest -q                       # offline, no keys needed
+pytest -q                       # offline, no keys needed (frontend: npm test)
 uvicorn app.main:app --reload   # http://localhost:8000
+python -m scripts.smoke_extract path/to/notice.txt   # optional: one real extraction call (needs GROQ_API_KEY)
 
 cd ../frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_URL=http://localhost:8000
@@ -191,8 +215,9 @@ Most desktop MCP clients take a config like this:
 ## Tests and evals
 
 `cd backend && pytest -q`: 70 tests, offline (a scripted fake model; the real MCP server runs in-process).
-`cd frontend && npm test`: 14 tests (vitest) for how the screen reads the event stream: events split across
-chunks, keep-alive lines, one bad event skipped, a stream cut before the end reported, a rejected action shown as skipped.
+`cd frontend && npm test`: vitest tests for how the screen reads the event stream (events split across chunks,
+keep-alive lines, one bad event skipped, a stream cut before the end reported, a rejected action shown as skipped)
+and for the notes editor. CI runs both suites and the frontend typecheck on every push.
 
 - Eligibility edge cases: CGPA x10, CGPA cut-offs, "60% throughout", exact cut-off, branch aliases, batch, backlogs.
 - Approval gate: nothing is written before approval; an action cannot be approved twice; a made-up id fails; rejection writes nothing.
@@ -262,9 +287,12 @@ onsite work mode invented twice.
 - Behind Render's proxy, the run limit sees the proxy's addresses rather than each visitor's, so it works as a
   shared limit across visitors (set to 60 runs an hour). Reading the visitor's address from the header Render's
   proxy adds is the fix.
-- Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits. On Groq's free plan each model allows 200,000 tokens a day, about 70 runs; when it runs out, the app stops the run and says so in plain words instead of retrying.
+- Free tiers: Render sleeps when idle (about a minute to wake), and Groq and Tavily have rate limits. On Groq's free
+  plan each model allows 200,000 tokens a day and 8,000 a minute; the agent model makes 7 to 9 calls per run, so a
+  busy day can run out. When it does, the app stops the run and says so in plain words instead of retrying.
 - Runs and pending approvals live in memory, so a restart drops an in-progress run (the tracker itself is in Postgres). Fine for one instance; several instances would need them in the database.
-- No login: the profile form is saved in the browser and sent with each run (the demo profile is the default).
+- No login: the profile, note edits and tracker belong to one browser (the demo profile is the default), so they
+  do not follow you to another device.
 - The injection tripwire is a phrase list and can be worded around (see Guardrails for what actually protects writes).
 - Research filtering keeps pages that name the company and drops ones where the name is followed by another firm's word ("Velmora Consulting", "Velmora Exports" for "Velmora Systems"). A page that only says "Velmora" can still be about someone else. Notes in the knowledge base are the fix for companies that matter.
 - The sample notices use fictional companies; their knowledge files are marked as demo notes.
@@ -297,3 +325,7 @@ I didn't take every suggestion, either way round. Resume upload was my idea and 
 That was my call.
 
 Next time I'd test against the real database from the first day, build the eval at the start rather than the end, and keep an eye on API usage on free tiers. After that, a login, so the tracker follows me between my laptop and my phone.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
