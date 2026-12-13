@@ -12,7 +12,7 @@ The agent advises; you decide.
 
 - **Live app:** https://placement-copilot-iota.vercel.app
 - **API:** https://placement-copilot-api-y11k.onrender.com (docs at `/docs`). The free tier sleeps: the first request after a while takes about a minute.
-- **Demo video:** _link added after recording_
+- **Demo video:** https://drive.google.com/file/d/1g7dqaSsCc2xNObCDfphYgwMtDDhcdU_p/view?usp=sharing (about 4.5 minutes)
 
 ## Why this exists
 
