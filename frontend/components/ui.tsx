@@ -83,3 +83,19 @@ export function Button({ children, onClick, disabled, variant = "outline", type 
     </button>
   );
 }
+
+// The logo: a notice pinned to the board, with a green check stamp. Same drawing as app/icon.svg.
+export function Logo({ size = 32 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="shrink-0">
+      <rect x="2" y="2" width="60" height="60" rx="12" fill="#ece6d8" stroke="#1d1b17" strokeWidth="3" />
+      <g transform="rotate(-6 32 34)">
+        <rect x="14" y="16" width="36" height="40" rx="1.5" fill="#fbf8f1" stroke="#1d1b17" strokeWidth="3.5" />
+        <line x1="21" y1="30" x2="43" y2="30" stroke="#1d1b17" strokeWidth="3.5" strokeLinecap="round" />
+      </g>
+      <circle cx="32" cy="16" r="6.5" fill="#b8322a" stroke="#1d1b17" strokeWidth="3" />
+      <circle cx="45" cy="47" r="12" fill="#fbf8f1" stroke="#2f6b2a" strokeWidth="3.5" />
+      <path d="M40 47.4 L43.6 51 L50 43.8" fill="none" stroke="#2f6b2a" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

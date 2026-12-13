@@ -8,7 +8,7 @@ import { ConflictsCard, EligibilityCard, FitCard, KnowledgeCard, NoticeCard, Res
 import { Summary } from "@/components/Summary";
 import { Timeline } from "@/components/Timeline";
 import { TrackerPanel } from "@/components/Tracker";
-import { Button } from "@/components/ui";
+import { Button, Logo } from "@/components/ui";
 import { Verdict, VerdictPlaceholder } from "@/components/Verdict";
 import { MAX_NOTE_CHARS, MAX_NOTICE_CHARS, getDemoProfile, listTracker } from "@/lib/api";
 import { SAMPLES } from "@/lib/samples";
@@ -70,7 +70,7 @@ export default function Home() {
     <main className="mx-auto max-w-[1200px] px-5 pt-8 pb-16 sm:px-8">
       <header className="mb-8">
         <div className="flex items-baseline justify-between gap-4 border-b-2 border-ink pb-2">
-          <p className="font-serif text-2xl font-bold tracking-tight">Placement Copilot</p>
+          <p className="flex items-center gap-2.5 font-serif text-2xl font-bold tracking-tight"><Logo size={30} />Placement Copilot</p>
           <p className="font-mono text-[11px] text-muted">{today}</p>
         </div>
         <p className="border-b border-ink py-1.5 font-mono text-[11px] tracking-[0.14em] text-muted uppercase">

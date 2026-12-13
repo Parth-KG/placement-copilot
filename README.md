@@ -1,3 +1,5 @@
+<img src="frontend/app/icon.svg" width="72" alt="Placement Copilot logo: a pinned note with a green check stamp">
+
 # Placement Copilot
 
 [![CI](https://github.com/Parth-KG/placement-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Parth-KG/placement-copilot/actions/workflows/ci.yml)
